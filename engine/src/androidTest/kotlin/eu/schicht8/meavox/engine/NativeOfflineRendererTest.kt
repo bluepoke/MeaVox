@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.Transpose
+import eu.schicht8.meavox.core.port.DecodedFormat
 import eu.schicht8.meavox.core.port.MixRender
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -85,7 +86,7 @@ class NativeOfflineRendererTest {
     fun aBackingExportKeepsTheLengthOfTheBackingAudioAndShiftsATestToneByTheExpectedRatio() {
         val length = 5 * RATE + 123
         val backing = flac("backing", 2, length) { i, _ -> 0.4f * tone(440.0, i) }
-        assertEquals(RATE, runBlocking { renderer.sampleRate(backing) })
+        assertEquals(DecodedFormat(RATE, length.toLong()), runBlocking { renderer.format(backing) })
         for (semitones in listOf(-6, -1, 2, 6)) {
             val (out, frames) = renderBacking(backing, Transpose(semitones))
 

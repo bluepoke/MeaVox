@@ -4,6 +4,7 @@ package eu.schicht8.meavox.engine
 import android.util.Log
 import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.Transpose
+import eu.schicht8.meavox.core.port.DecodedFormat
 import eu.schicht8.meavox.core.port.MixRender
 import eu.schicht8.meavox.core.port.OfflineRenderer
 import eu.schicht8.meavox.core.port.PcmSink
@@ -51,7 +52,7 @@ class NativeOfflineRenderer : OfflineRenderer {
 
     override suspend fun renderBacking(backing: AudioFile, transpose: Transpose, sink: PcmSink): Long =
         runInterruptible(Dispatchers.IO) {
-            val rate = rateOf(backing)
+            val rate = formatOf(backing).sampleRate
             // No Take, at unit gain, until the Backing Audio ends: the Backing Audio alone, as a Session plays it, not limited.
             val handle = NativeMixRender.create(
                 rate, 0, NativeMixRender.UNTIL_END, 0, 0, transpose.semitones, 1f, 1f, NativePlayback.REVERB_DRY, false, false, 0f, false,
@@ -63,7 +64,7 @@ class NativeOfflineRenderer : OfflineRenderer {
             }
         }
 
-    override suspend fun sampleRate(audio: AudioFile): Int = runInterruptible(Dispatchers.IO) { rateOf(audio) }
+    override suspend fun format(audio: AudioFile): DecodedFormat = runInterruptible(Dispatchers.IO) { formatOf(audio) }
 
     /** [vocalStem] opened for the Guide Vocal; null, as the Mix Preview has none then, if it can't be read at [rate]. */
     private fun openGuide(vocalStem: AudioFile, rate: Int): FlacFiles.Reader? {
@@ -79,15 +80,15 @@ class NativeOfflineRenderer : OfflineRenderer {
         return null
     }
 
-    /** The rate the decoder hands out, which is what playback runs at (it may differ from the container's). */
-    private fun rateOf(audio: AudioFile): Int {
-        var rate = 0
+    /** What the decoder hands out: its rate is what playback runs at (it may differ from the container's). */
+    private fun formatOf(audio: AudioFile): DecodedFormat {
+        var format: DecodedFormat? = null
         try {
             AudioDecoder.decode(
                 audio.path,
                 object : AudioDecoder.Sink {
                     override fun begin(channels: Int, sampleRate: Int, estimatedFrames: Long) {
-                        rate = sampleRate
+                        format = DecodedFormat(sampleRate, estimatedFrames.takeIf { it > 0 })
                         throw EnoughDecoded()
                     }
 
@@ -95,10 +96,9 @@ class NativeOfflineRenderer : OfflineRenderer {
                 },
             )
         } catch (_: EnoughDecoded) {
-            // The rate is known.
+            // The format is known.
         }
-        if (rate <= 0) throw IOException("no audio in ${audio.path}")
-        return rate
+        return format?.takeIf { it.sampleRate > 0 } ?: throw IOException("no audio in ${audio.path}")
     }
 
     /** Streams [backing] (with [guide] in step, if any) through the render [handle] into [sink]; returns the frames written. */

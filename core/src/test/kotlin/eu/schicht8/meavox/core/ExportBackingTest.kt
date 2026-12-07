@@ -52,9 +52,10 @@ class ExportBackingTest {
         lastTranspose: Transpose = Transpose.None,
         vocalFree: Boolean = false,
         choice: BackingChoice = BackingChoice.Instrumental,
+        durationMs: Long? = 200_000,
     ) = tracks.addIfAbsent(
         Track(
-            trackId, "Fly Me to the Moon", "Frank Sinatra", 200_000, pipeline,
+            trackId, "Fly Me to the Moon", "Frank Sinatra", durationMs, pipeline,
             vocalFree = vocalFree, backingChoice = choice, lastTranspose = lastTranspose,
         ),
     )
@@ -151,6 +152,39 @@ class ExportBackingTest {
         assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
         // The Transpose chosen for the export doesn't become the Last Transpose.
         assertEquals(Transpose(1), tracks.get(trackId)?.lastTranspose)
+    }
+
+    @Test
+    fun `an imported Track, which has no stored duration, shows progress by the length of the file exported`() = runTest {
+        addTrack(TrackPipelineState.Ready(FAST), durationMs = null)
+
+        for (layer in BackingChoice.entries) {
+            val progress = mutableListOf<Float>()
+            exportBacking.export(trackId, layer, Transpose.None, ExportFormat.Wav()) { progress += it }
+
+            // Blocks of 48,000 of 8,820,000 frames.
+            assertEquals(48_000f / 8_820_000, progress[1], "$layer")
+            assertTrue(progress.zipWithNext().all { (a, b) -> a <= b }, "$layer")
+            assertTrue(progress.any { it in 0.45f..0.55f }, "$layer")
+            assertEquals(1f, progress.last(), "$layer")
+        }
+    }
+
+    @Test
+    fun `a file that doesn't state its length shows progress by the Track's duration, and none without one`() = runTest {
+        val silent = FakeOfflineRenderer(mapOf(original to FakeOfflineRenderer.Backing(8_820_000, 44_100, statesLength = false)))
+        val export = ExportBacking(tracks, files, silent, store)
+        suspend fun progress() = mutableListOf<Float>().also { seen ->
+            export.export(trackId, BackingChoice.OriginalAudio, Transpose.None, ExportFormat.Wav()) { seen += it }
+        }
+        addTrack(TrackPipelineState.Ready(FAST))
+
+        assertEquals(48_000f / 8_820_000, progress()[1])
+
+        tracks.update(trackId) { it.copy(durationMs = null) }
+
+        assertEquals(listOf(0f, 1f), progress())
+        assertTrue(store.exports.all { it.committed && it.framesWritten == 8_820_000L })
     }
 
     @Test

@@ -3,6 +3,7 @@ package eu.schicht8.meavox.core.testing
 
 import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.Transpose
+import eu.schicht8.meavox.core.port.DecodedFormat
 import eu.schicht8.meavox.core.port.MixRender
 import eu.schicht8.meavox.core.port.OfflineRenderer
 import eu.schicht8.meavox.core.port.PcmSink
@@ -12,11 +13,11 @@ import kotlinx.coroutines.yield
 /**
  * Records render requests and writes silence of the rendered length in blocks of [BLOCK_FRAMES]: a
  * Mix's span, or the whole Backing Audio, whose length and rate are given per file in [backings]
- * (10 s at 44.1 kHz by default). With [pauseAfterFirstBlock], it waits after the first block, so a
+ * (10 s at 44.1 kHz by default); a file states its length unless [Backing.statesLength] is false. With [pauseAfterFirstBlock], it waits after the first block, so a
  * test can cancel a render part-way.
  */
 class FakeOfflineRenderer(private val backings: Map<AudioFile, Backing> = emptyMap()) : OfflineRenderer {
-    data class Backing(val frames: Long, val sampleRate: Int)
+    data class Backing(val frames: Long, val sampleRate: Int, val statesLength: Boolean = true)
 
     data class BackingRender(val backing: AudioFile, val transpose: Transpose)
 
@@ -38,7 +39,8 @@ class FakeOfflineRenderer(private val backings: Map<AudioFile, Backing> = emptyM
         return frames
     }
 
-    override suspend fun sampleRate(audio: AudioFile): Int = backingOf(audio).sampleRate
+    override suspend fun format(audio: AudioFile): DecodedFormat =
+        backingOf(audio).let { DecodedFormat(it.sampleRate, it.frames.takeIf { _ -> it.statesLength }) }
 
     private fun backingOf(audio: AudioFile) = backings[audio] ?: Backing(frames = 441_000, sampleRate = 44_100)
 

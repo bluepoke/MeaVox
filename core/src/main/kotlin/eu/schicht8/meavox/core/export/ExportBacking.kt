@@ -65,8 +65,9 @@ class ExportBacking(
                 BackingChoice.OriginalAudio -> BackingAudio.OriginalAudio
             },
         )
-        val rate = renderer.sampleRate(backing)
-        val estimated = track.durationMs?.let { it * rate / 1000 }
+        val (rate, stated) = renderer.format(backing)
+        // An imported Track has no stored duration (#57).
+        val estimated = stated ?: track.durationMs?.let { it * rate / 1000 }
         val tags = ExportTags(backingExportTitle(track, layer, transpose), track.artist, files.cover(id))
         return store.export(tags, format, rate, frames = null, estimatedFrames = estimated, onProgress = onProgress) { sink ->
             renderer.renderBacking(backing, transpose, sink)

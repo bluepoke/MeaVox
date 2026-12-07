@@ -27,11 +27,14 @@ interface OfflineRenderer {
     suspend fun renderBacking(backing: AudioFile, transpose: Transpose, sink: PcmSink): Long
 
     /**
-     * The sample rate [audio] decodes at, and so the rate a Backing Export of it has.
+     * What [audio] decodes to, and so the rate and about the length a Backing Export of it has.
      * @throws java.io.IOException if the file can't be read.
      */
-    suspend fun sampleRate(audio: AudioFile): Int
+    suspend fun format(audio: AudioFile): DecodedFormat
 }
+
+/** The [sampleRate] a file decodes at, and how long it says it is ([estimatedFrames], null if it doesn't). */
+data class DecodedFormat(val sampleRate: Int, val estimatedFrames: Long?)
 
 /**
  * One Offline Render of a Mix. Frames are on the Session timeline at [sampleRate]. Take sample i
