@@ -83,7 +83,7 @@ Release builds are signed from the environment only, never from a file in the re
 ./gradlew assembleNetworkRelease   # MeaVox Max as an APK, signed with the release key
 ```
 
-Pushing a tag `v<versionName>` (the `versionName` in `app/build.gradle.kts`, e.g. `v0.1.0`) builds MeaVox Max, signs it with the key in the repository secrets `MEAVOX_MAX_KEYSTORE_BASE64` (the keystore, base64), `MEAVOX_MAX_STORE_PASSWORD`, `MEAVOX_MAX_KEY_ALIAS` and `MEAVOX_MAX_KEY_PASSWORD`, and publishes it to GitHub Releases. What the Play Console asks for is in [`docs/play/`](docs/play/README.md), the F-Droid recipe draft in [`docs/fdroid/`](docs/fdroid/eu.schicht8.meavox.max.yml).
+Pushing a tag `v<versionName>` (the `versionName` in `app/build.gradle.kts`, e.g. `v0.9.0`) builds MeaVox Max, signs it with the key in the repository secrets `MEAVOX_MAX_KEYSTORE_BASE64` (the keystore, base64), `MEAVOX_MAX_STORE_PASSWORD`, `MEAVOX_MAX_KEY_ALIAS` and `MEAVOX_MAX_KEY_PASSWORD`, and publishes it to GitHub Releases. What the Play Console asks for is in [`docs/play/`](docs/play/README.md), the F-Droid recipe draft in [`docs/fdroid/`](docs/fdroid/eu.schicht8.meavox.max.yml).
 
 Without Android Studio's environment, point Gradle at a JDK first, for example its bundled runtime:
 

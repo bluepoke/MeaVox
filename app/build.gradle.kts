@@ -70,7 +70,7 @@ android {
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.compileSdk.get().toInt()
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.9.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
