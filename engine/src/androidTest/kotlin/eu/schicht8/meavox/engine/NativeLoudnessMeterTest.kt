@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package eu.schicht8.meavox.engine
 
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import eu.schicht8.meavox.core.model.AudioFile
@@ -11,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
@@ -46,6 +51,48 @@ class NativeLoudnessMeterTest {
         return AudioFile(file.path)
     }
 
+    /** A stereo AAC file (M4A), as Original Audio often is. */
+    private fun aac(name: String, frames: Int, sample: (frame: Int) -> Float): AudioFile {
+        val file = File(dir, "$name.m4a")
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        }
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        var fed = 0
+        var ended = false
+        var track = -1
+        while (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM == 0) {
+            val input = if (ended) -1 else codec.dequeueInputBuffer(0)
+            if (input >= 0) {
+                val pcm = codec.getInputBuffer(input)!!.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val n = minOf(pcm.remaining() / 2, frames - fed)
+                repeat(n) { i -> (sample(fed + i) * 32_767).toInt().toShort().let { pcm.put(it).put(it) } }
+                ended = n == 0
+                codec.queueInputBuffer(input, 0, n * 4, fed * 1_000_000L / RATE, if (ended) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                fed += n
+            }
+            val output = codec.dequeueOutputBuffer(info, 1_000)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                track = muxer.addTrack(codec.outputFormat)
+                muxer.start()
+            } else if (output >= 0) {
+                if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) muxer.writeSampleData(track, codec.getOutputBuffer(output)!!, info)
+                codec.releaseOutputBuffer(output, false)
+            } else {
+                info.flags = 0
+            }
+        }
+        codec.release()
+        muxer.stop()
+        muxer.release()
+        return AudioFile(file.path)
+    }
+
     private fun measure(audio: AudioFile, from: Long = 0, to: Long = Long.MAX_VALUE) = runBlocking { meter.integratedLoudness(audio, from, to) }
 
     @Test
@@ -69,6 +116,31 @@ class NativeLoudnessMeterTest {
 
         assertEquals(-33f, checkNotNull(measure(backing, 0, 10L * RATE)), 0.1f)
         assertEquals(-18f, checkNotNull(measure(backing, 10L * RATE, 20L * RATE)), 0.1f)
+    }
+
+    /** Loud only where it is measured, late in the file: a span read from the wrong place would be quieter. */
+    private fun loudFrom60To70(frame: Int) = sine(if (frame in 60 * RATE until 70 * RATE) -18.0 else -48.0, frame)
+
+    @Test
+    fun aSpanLateInAnInstrumentalIsMeasuredWhereItIs() {
+        val instrumental = flac("late", 2, 80 * RATE + 777, ::loudFrom60To70)
+
+        assertEquals(-18f, checkNotNull(measure(instrumental, 60L * RATE, 70L * RATE)), 0.1f)
+        assertEquals(-48f, checkNotNull(measure(instrumental, 71L * RATE, 79L * RATE)), 0.1f)
+    }
+
+    @Test
+    fun aSpanLateInCompressedOriginalAudioIsMeasuredWhereItIs() {
+        val original = aac("late", 80 * RATE, ::loudFrom60To70)
+
+        assertEquals(-18f, checkNotNull(measure(original, 60L * RATE, 70L * RATE)), 0.1f)
+        assertEquals(-48f, checkNotNull(measure(original, 71L * RATE, 79L * RATE)), 0.2f)
+    }
+
+    @Test
+    fun aSpanBeyondTheEndHasNoMeasurableLoudness() {
+        assertNull(measure(flac("short-flac", 2, 5 * RATE) { sine(-18.0, it) }, 60L * RATE, 70L * RATE))
+        assertNull(measure(aac("short-aac", 5 * RATE) { sine(-18.0, it) }, 60L * RATE, 70L * RATE))
     }
 
     @Test

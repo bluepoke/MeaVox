@@ -135,3 +135,12 @@ Prerequisites: a device whose own FLAC decoder loses the end of a file (Galaxy T
 2. **Stems as long as the Original Audio.** Export the Track's backing at Transpose 0 as 16-bit WAV twice, once as Instrumental and once as Original. The two files differ by a few bytes at most (their titles). A lost block would make the Instrumental at least 5 KB smaller.
 3. **End of a song.** Play the Instrumental to its end: the last sound isn't cut off.
 4. **Loading time.** Opening a Ready Track starts playing about as fast as before. `adb logcat -s MeaVoxEngine` shows `playable after … ms` and `decoded fully in … ms`.
+
+## Keep stays quick late in a song (#47)
+
+Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from an MP3 of about 4 minutes.
+
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes; `NativeLoudnessMeterTest` measures spans late in a FLAC and an AAC file.
+2. **Keep, Instrumental.** Record 10 s at the start and 10 s near the end. **Keep** takes about as long for both.
+3. **Keep, Original Audio.** Switch the Backing Audio to the Original Audio and repeat. **Keep** again takes about as long for both (a few seconds on the Tab, #58), not a minute for the late one.
+4. **Same level.** The new Mix of the late Take starts with the voice about as loud as the backing. **Match Level** in the Mix Editor gives the same vocal level again.

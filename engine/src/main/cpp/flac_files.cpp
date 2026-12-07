@@ -149,6 +149,18 @@ JNI_FN(jint, read)(JNIEnv *env, jobject, jlong handle, jfloatArray out, jint max
     return static_cast<jint>(count / static_cast<size_t>(reader->channels));
 }
 
+// The next read starts exactly at frame. Returns false if the file can't seek there; it then starts over.
+JNI_FN(jboolean, seek)(JNIEnv *, jobject, jlong handle, jlong frame) {
+    auto *reader = reinterpret_cast<Reader *>(handle);
+    reader->pending.clear();
+    // Hands the rest of the block from frame on to onFrame.
+    if (FLAC__stream_decoder_seek_absolute(reader->decoder, static_cast<FLAC__uint64>(frame))) return JNI_TRUE;
+    reader->pending.clear();
+    reader->error = !FLAC__stream_decoder_reset(reader->decoder) ||
+                    !FLAC__stream_decoder_process_until_end_of_metadata(reader->decoder);
+    return JNI_FALSE;
+}
+
 JNI_FN(void, closeReader)(JNIEnv *, jobject, jlong handle) {
     auto *reader = reinterpret_cast<Reader *>(handle);
     FLAC__stream_decoder_finish(reader->decoder);

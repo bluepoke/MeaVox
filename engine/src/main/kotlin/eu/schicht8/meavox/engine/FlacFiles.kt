@@ -73,6 +73,12 @@ object FlacFiles {
             return frames
         }
 
+        /** Makes the next [read] start exactly at [frame]. If the file can't, returns false and the next read starts at 0. */
+        fun seekTo(frame: Long): Boolean {
+            check(handle != 0L) { "closed" }
+            return seek(handle, frame)
+        }
+
         override fun close() {
             if (handle == 0L) return
             closeReader(handle)
@@ -109,5 +115,6 @@ object FlacFiles {
     private external fun closeWriter(handle: Long): Boolean
     private external fun openReader(path: String, info: LongArray): Long
     private external fun read(handle: Long, out: FloatArray, maxFrames: Int): Int
+    private external fun seek(handle: Long, frame: Long): Boolean
     private external fun closeReader(handle: Long)
 }

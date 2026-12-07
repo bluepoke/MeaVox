@@ -45,13 +45,25 @@ object AudioDecoder {
         false
     }
 
-    /** Blocking; call off the main thread. Interrupting the thread cancels the decode. */
-    fun decode(path: String, sink: Sink) {
+    /**
+     * Blocking; call off the main thread. Interrupting the thread cancels the decode.
+     *
+     * With a [startFrame], the sink gets the frames from there on, without the whole file before them being
+     * decoded (#47); none if the file ends earlier. That is exact for FLAC, but may be off by some
+     * milliseconds in other formats: good for measuring, not for what must stay sample-aligned (ADR 14).
+     */
+    fun decode(path: String, sink: Sink, startFrame: Long = 0) {
         val file = File(path)
-        if (isFlac(file)) decodeFlac(file, sink) else decodeWithPlatform(path, sink)
+        if (isFlac(file)) decodeFlac(file, sink, startFrame) else decodeWithPlatform(path, sink, startFrame)
     }
 
-    private fun decodeFlac(file: File, sink: Sink) {
+    /** Moves the frames of [interleaved] after the first [skip] to its front; returns how many of [frames] are left. */
+    private fun dropFirst(interleaved: FloatArray, skip: Int, frames: Int, channels: Int): Int {
+        if (skip > 0) interleaved.copyInto(interleaved, 0, skip * channels, frames * channels)
+        return frames - skip
+    }
+
+    private fun decodeFlac(file: File, sink: Sink, startFrame: Long) {
         val reader = try {
             FlacFiles.reader(file)
         } catch (e: IOException) {
@@ -60,7 +72,8 @@ object AudioDecoder {
         reader.use {
             val total = reader.totalFrames
             val block = FloatArray(FLAC_BLOCK_FRAMES * reader.channels)
-            var done = 0L
+            var done = if (startFrame > 0 && (total == 0L || startFrame < total) && reader.seekTo(startFrame)) startFrame else 0L
+            var begun = false
             var lastProgress = 0f
             while (true) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException("decode cancelled")
@@ -73,8 +86,10 @@ object AudioDecoder {
                     throw UnsupportedAudioException("$file is damaged after $done frames", e)
                 }
                 if (frames == 0) break
-                if (done == 0L) sink.begin(reader.channels, reader.sampleRate, total)
-                sink.append(block, frames)
+                if (!begun) sink.begin(reader.channels, reader.sampleRate, total)
+                begun = true
+                val left = dropFirst(block, (startFrame - done).coerceIn(0, frames.toLong()).toInt(), frames, reader.channels)
+                if (left > 0) sink.append(block, left)
                 done += frames
                 val fraction = if (total > 0) done.toFloat() / total else 0f
                 if (fraction - lastProgress >= 0.01f) {
@@ -82,7 +97,7 @@ object AudioDecoder {
                     sink.progress(fraction)
                 }
             }
-            if (done == 0L) throw UnsupportedAudioException("no audio in $file")
+            if (!begun) throw UnsupportedAudioException("no audio in $file")
             if (total > 0 && lastProgress < 1f) sink.progress(1f)
         }
     }
@@ -90,7 +105,7 @@ object AudioDecoder {
     private const val FLAC_MARKER = "fLaC"
     private const val FLAC_BLOCK_FRAMES = 4096
 
-    private fun decodeWithPlatform(path: String, sink: Sink) {
+    private fun decodeWithPlatform(path: String, sink: Sink, startFrame: Long) {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(path)
@@ -109,7 +124,7 @@ object AudioDecoder {
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
-                Decoding(extractor, codec, sink, durationUs).run()
+                Decoding(extractor, codec, sink, durationUs, startFrame).run()
             } finally {
                 codec.release()
             }
@@ -129,6 +144,7 @@ object AudioDecoder {
         private val codec: MediaCodec,
         private val sink: Sink,
         private val durationUs: Long,
+        private val startFrame: Long,
     ) {
         private val info = MediaCodec.BufferInfo()
         private var inputDone = false
@@ -137,6 +153,10 @@ object AudioDecoder {
         private var begun = false
         private var scratch = FloatArray(0)
         private var lastProgress = -1f
+
+        /** The index of the next frame the decoder hands out. */
+        private var position = 0L
+        private var jumped = false
 
         fun run() {
             while (!outputDone) {
@@ -193,6 +213,7 @@ object AudioDecoder {
             if (!begun) {
                 sink.begin(layout.channels, layout.sampleRate, durationUs * layout.sampleRate / 1_000_000)
                 begun = true
+                if (jumpToStart(index)) return
             }
             val buffer = codec.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
             buffer.position(info.offset)
@@ -200,10 +221,38 @@ object AudioDecoder {
             val needed = layout.samplesIn(info.size)
             if (scratch.size < needed) scratch = FloatArray(needed)
             val samples = layout.read(buffer, scratch)
-            if (samples >= layout.channels) sink.append(scratch, samples / layout.channels)
+            if (samples >= layout.channels) append(samples / layout.channels)
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
             reportProgress()
+        }
+
+        /** Hands the [frames] in [scratch] to the sink, without those before [startFrame]. */
+        private fun append(frames: Int) {
+            // After a jump only the decoder's time stamps say where it is.
+            if (jumped && position < startFrame) position = info.presentationTimeUs * layout.sampleRate / 1_000_000
+            val left = dropFirst(scratch, (startFrame - position).coerceIn(0, frames.toLong()).toInt(), frames, layout.channels)
+            if (left > 0) sink.append(scratch, left)
+            position += frames
+        }
+
+        /**
+         * With the first output buffer ([index]) the decoded rate is known, and so the time of [startFrame]:
+         * skips the compressed samples until shortly before it, undecoded. They are passed one by one
+         * rather than by a seek, which in an MP3 of variable bit rate lands only roughly where it says.
+         * Returns whether it did; the decoder's buffers, this one too, are then gone.
+         */
+        private fun jumpToStart(index: Int): Boolean {
+            val target = startFrame * 1_000_000 / layout.sampleRate - PREROLL_US
+            if (inputDone || extractor.sampleTime !in 0 until target) return false
+            codec.releaseOutputBuffer(index, false)
+            codec.flush()
+            while (extractor.sampleTime in 0 until target) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException("decode cancelled")
+                if (!extractor.advance()) break
+            }
+            jumped = true
+            return true
         }
 
         /** Every output format counts, also after the first (see [PcmLayout]). */
@@ -227,6 +276,9 @@ object AudioDecoder {
 
         private companion object {
             const val WAIT_US = 2_000L
+
+            /** Decoded before the start, so a decoder that builds on earlier samples (MP3, AAC, Opus) has settled. */
+            const val PREROLL_US = 200_000L
         }
     }
 }

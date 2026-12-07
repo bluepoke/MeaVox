@@ -50,6 +50,27 @@ class AudioDecoderFlacTest {
     fun aFileShorterThanOneBlockKeepsEveryFrame() = assertDecodesAsWritten(channels = 1, frames = 1_000)
 
     @Test
+    fun decodingFromAFrameDeliversExactlyTheRest() {
+        val frames = 20 * BLOCK + 1_352
+        val samples = noise(2, frames)
+        val file = write(samples, 2)
+        for (start in listOf(1, BLOCK, 7 * BLOCK + 123, 20 * BLOCK + 5, frames - 1)) {
+            assertSamples(samples.copyOfRange(start * 2, samples.size), decode(file, start.toLong()))
+        }
+    }
+
+    @Test
+    fun decodingFromTheEndOrLaterDeliversNothing() {
+        val file = write(noise(2, 3 * BLOCK + 10), 2)
+        for (start in listOf(3L * BLOCK + 10, 100L * BLOCK)) {
+            val decoded = decode(file, start)
+
+            assertEquals(2, decoded.channels)
+            assertEquals(0, decoded.size)
+        }
+    }
+
+    @Test
     fun bytesAfterTheAudioAreNotDecoded() {
         val samples = noise(2, 5 * BLOCK + 100)
         val file = write(samples, 2)
@@ -125,7 +146,7 @@ class AudioDecoderFlacTest {
         }
     }
 
-    private fun decode(file: File) = Decoded(capacity = 1 shl 16).also { AudioDecoder.decode(file.path, it) }
+    private fun decode(file: File, startFrame: Long = 0) = Decoded(capacity = 1 shl 16).also { AudioDecoder.decode(file.path, it, startFrame) }
 
     private companion object {
         const val RATE = 48_000

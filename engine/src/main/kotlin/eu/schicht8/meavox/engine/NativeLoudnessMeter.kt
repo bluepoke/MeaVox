@@ -8,16 +8,16 @@ import kotlinx.coroutines.runInterruptible
 
 /**
  * The Audio Engine's loudness measurement ([LoudnessMeter], #44) on the native `IntegratedLoudness`, after
- * ITU-R BS.1770 / EBU R128. The file is decoded as for playback ([AudioDecoder]) and only the asked
- * span is measured; decoding stops once it is passed.
+ * ITU-R BS.1770 / EBU R128. Only the asked span is decoded ([AudioDecoder]) and measured, so one late in
+ * a long song takes no longer than one at its start (#47).
  */
 class NativeLoudnessMeter : LoudnessMeter {
     override suspend fun integratedLoudness(audio: AudioFile, fromFrame: Long, toFrame: Long): Float? =
         runInterruptible(Dispatchers.IO) {
-            val sink = SpanSink(fromFrame, toFrame)
+            val sink = SpanSink(toFrame - fromFrame)
             try {
                 try {
-                    AudioDecoder.decode(audio.path, sink)
+                    AudioDecoder.decode(audio.path, sink, startFrame = fromFrame)
                 } catch (_: SpanPassed) {
                     // Everything in the span is measured.
                 }
@@ -27,8 +27,8 @@ class NativeLoudnessMeter : LoudnessMeter {
             }
         }
 
-    /** Feeds the decoded frames in [from] until [to] to a native meter, made at the decoded rate. */
-    private class SpanSink(private val from: Long, private val to: Long) : AudioDecoder.Sink {
+    /** Feeds the first [length] decoded frames to a native meter, made at the decoded rate. */
+    private class SpanSink(private val length: Long) : AudioDecoder.Sink {
         private var handle = 0L
         private var channels = 1
         private var decoded = 0L
@@ -40,11 +40,10 @@ class NativeLoudnessMeter : LoudnessMeter {
 
         override fun append(interleaved: FloatArray, frames: Int) {
             if (Thread.currentThread().isInterrupted) throw InterruptedException("measuring cancelled")
-            val start = (from - decoded).coerceIn(0, frames.toLong()).toInt()
-            val end = (to - decoded).coerceIn(0, frames.toLong()).toInt()
-            if (end > start) NativeLoudness.add(handle, interleaved, start, end - start, channels)
+            val count = (length - decoded).coerceIn(0, frames.toLong()).toInt()
+            if (count > 0) NativeLoudness.add(handle, interleaved, 0, count, channels)
             decoded += frames
-            if (decoded >= to) throw SpanPassed()
+            if (decoded >= length) throw SpanPassed()
         }
 
         /** The loudness measured, null if none. */
