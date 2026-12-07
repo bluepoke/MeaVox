@@ -1,24 +1,24 @@
 <h1 align="center"><img src="docs/logo/meavox-logo.svg" alt="MeaVox" width="420"></h1>
 
-An Android karaoke and singing-practice app. Find a music video, remove the vocals, sing over the instrumental with the lyrics on screen, and export your performance.
+An Android karaoke and singing-practice app. Add a song, remove the vocals, sing over the instrumental with the lyrics on screen, and export your performance.
 
 It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-meavox-and-meavox-max.md)):
 
 | App | Sources | Get it from |
 |---|---|---|
-| **MeaVox** (`eu.schicht8.meavox`) | your own audio and video files | Google Play |
-| **MeaVox Max** (`eu.schicht8.meavox.max`) | your own files, and YouTube, SoundCloud, Bandcamp, PeerTube and others through NewPipeExtractor | F-Droid and GitHub Releases |
+| **MeaVox** (`eu.schicht8.meavox`) | your own audio and video files | Google Play (planned) |
+| **MeaVox Max** (`eu.schicht8.meavox.max`) | your own files, and YouTube and Bandcamp through NewPipeExtractor | [GitHub Releases](https://github.com/bluepoke/MeaVox/releases); F-Droid (planned) |
 
-> **Status:** early development. The design is settled (see [docs](#documentation)); the Gradle project is scaffolded, implementation has not started yet.
+> **Status:** the features below work; releases are numbered 0.9.x until v1 is finished. What is still open is in the [issues](https://github.com/bluepoke/MeaVox/issues).
 
-## Features (planned for v1)
+## Features
 
-- **Browse sources**: import local files, or (MeaVox Max) search music videos on YouTube, SoundCloud, Bandcamp, PeerTube and others through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+- **Add songs**: import local files, or (MeaVox Max) search YouTube and Bandcamp through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) or share a link into the app.
 - **Vocal removal**: on-device source separation into an instrumental and a vocal stem. You choose between a fast, a medium and a high-quality model, and set which one is used by default.
 - **Sing and record**: low-latency playback and recording on one sample-accurate timeline.
 - **Real-time monitoring**: hear your own voice dry in wired or USB headphones. Not supported over Bluetooth, because its latency is too high.
 - **Transpose**: shift the key by ±6 semitones without changing the tempo, in real time.
-- **Lyrics**: fetched from [LRCLIB](https://lrclib.net), shown as pages or karaoke-style synced lines. Includes an offset adjustment and a tap-to-sync editor.
+- **Lyrics**: fetched from [LRCLIB](https://lrclib.net), shown as pages or karaoke-style synced lines. Includes an offset adjustment.
 - **Takes and mixing**: record many takes per song and mix them non-destructively, with levels, alignment nudge, a guide vocal and vocal effects (reverb, compression, high-pass).
 - **Export**: WAV, MP3 or M4A/AAC with tags and cover art, saved to `Music/MeaVox/` or shared. Covers come from the source or the imported file, or from a search on MusicBrainz.
 
@@ -29,8 +29,8 @@ It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-me
 | UI | Kotlin, Jetpack Compose |
 | Audio Engine | C++ on [Oboe](https://github.com/google/oboe) (AAudio), full-duplex |
 | Transpose | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) |
-| Separation | On-device ML models (ONNX Runtime / LiteRT) |
-| Persistence | Room; audio stored as FLAC |
+| Separation | On-device ML models on ONNX Runtime |
+| Persistence | Room; stems and Takes stored as FLAC |
 | Background work | WorkManager (resumable track pipeline) |
 
 Modules:
@@ -41,6 +41,10 @@ Modules:
 - `engine`: native Audio Engine (C++ via CMake and the NDK)
 - `coverart`: MusicBrainz in pure Kotlin: the `CoverSearch` (with the Cover Art Archive, #51) and the `RecordingLookup` that checks a song's title and artist when it is added (#52)
 - `separation`: the `Separator` in pure Kotlin: the Separation Model catalogue and its download, DSP, and chunked Separation checkpointed per segment, on ONNX Runtime (ADR 15)
+- `lyrics`: the `LyricsProvider` for LRCLIB, in pure Kotlin (ADR 6)
+- `newpipe`: the NewPipe Sources, YouTube and Bandcamp; only MeaVox Max contains it (ADR 1)
+- `export`: encoders for WAV, MP3 (LAME) and M4A/AAC, their tags, and the output to `Music/MeaVox/` (ADR 8)
+- `lint-checks`: the project's own Lint checks (UI text comes from string resources, #43)
 - `spikes/*`: throwaway spikes that validate ADRs on hardware ([`audio-engine`](docs/spikes/audio-engine-spike.md), [`separation`](docs/spikes/separation-spike.md)); not shipped
 
 ## Documentation
@@ -95,16 +99,18 @@ Target platform: Android 10+ (minSdk 29), `arm64-v8a` (plus `x86_64` for the emu
 
 ## Known limitations
 
-- Playback decodes the whole Original Audio into memory (float stereo, about 11.5 MB per minute at 48 kHz). That's fine for songs, but long videos use a lot of memory. Streaming from disk comes with the stored-stems work (ADR 8).
-- A file the device can't decode is still imported as a Downloaded Track; it fails when played. A Failed pipeline state comes with the download pipeline. If decoding fails part-way through a file, the part decoded so far stays playable.
+- Playback decodes the whole Original Audio into memory (float stereo, about 11.5 MB per minute at 48 kHz). That's fine for songs, but long videos use a lot of memory.
+- A file the device can't decode is still imported; it only fails afterwards, when its vocals are removed or it is played. If decoding fails part-way through a file, the part decoded so far stays playable.
 - Takes are aligned with the latency the engine reports when recording starts, plus a Latency Correction set by ear in Review per output route and path (ADR 23). Output xruns during a Take are corrected (ADR 13). Input overruns are not: they are rare, because the input buffer holds twice the output's capacity.
 - While a Take is recorded or reviewed, its audio is held in memory (mono float, about 11.5 MB per minute at 48 kHz) on top of the Backing Audio.
 
 ## Distribution
 
-**MeaVox** is distributed on Google Play. **MeaVox Max** is distributed outside it, on F-Droid and GitHub Releases, because extracting audio from streaming platforms conflicts with Play policies. You are responsible for complying with the terms of the platforms you use and with copyright law.
+**MeaVox Max** is distributed on GitHub Releases, and later on F-Droid. **MeaVox** is planned for Google Play. MeaVox Max stays outside it, because extracting audio from streaming platforms conflicts with Play policies. You are responsible for complying with the terms of the platforms you use and with copyright law.
 
 ## License
+
+Copyright © 2026 Peter Kossek.
 
 [GPL-3.0-or-later](LICENSE), for both apps. Required because NewPipeExtractor is GPL-3.0; see [ADR 11](docs/adr/0011-license-gpl-3.md).
 

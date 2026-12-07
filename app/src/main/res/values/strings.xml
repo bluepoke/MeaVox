@@ -167,6 +167,10 @@
     <string name="settings_name">Name</string>
     <string name="settings_licenses">Third-party licenses</string>
     <string name="settings_licenses_hint">What MeaVox contains or downloads, and under which licenses.</string>
+    <string name="settings_about">About %1$s</string>
+    <string name="settings_about_version">Version %1$s</string>
+    <string name="settings_about_developer">Developed by %1$s</string>
+    <string name="settings_about_project">Source code and contact</string>
     <string name="licenses_title">Third-party licenses</string>
     <string name="licenses_no_license">No license</string>
     <string name="licenses_intro">MeaVox is free software under the GNU GPL, version 3 or later. It contains, or downloads when it is needed, the work of others listed here. Open an entry for its license.</string>

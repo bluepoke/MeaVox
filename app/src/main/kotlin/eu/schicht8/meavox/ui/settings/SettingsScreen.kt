@@ -26,21 +26,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import eu.schicht8.meavox.BuildConfig
 import eu.schicht8.meavox.R
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.session.SettingsRepository
 import eu.schicht8.meavox.separating.ModelChoices
 import eu.schicht8.meavox.separating.ModelOption
+import eu.schicht8.meavox.ui.licenses.ThirdPartyNotices
 import eu.schicht8.meavox.ui.models.ModelPicker
 import kotlinx.coroutines.launch
 
 /**
  * Settings: the Default Separation Model (ADR 19), the singer's name, which Mix Exports are tagged with
- * (#15), and the way to the third-party licenses (#21).
+ * (#15), the way to the third-party licenses (#21), and who makes the app, with its version and project page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +104,40 @@ fun SettingsRoute(choices: ModelChoices, settings: SettingsRepository, onLicense
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.height(16.dp))
+            About()
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
+
+/** The app's name (MeaVox or MeaVox Max) and version, its developer, and the project's page, where they can be reached. */
+@Composable
+private fun About() {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val appName = remember(context) { context.applicationInfo.loadLabel(context.packageManager).toString() }
+    val page = ThirdPartyNotices.app.url
+    Text(stringResource(R.string.settings_about, appName), style = MaterialTheme.typography.titleMedium)
+    Text(
+        stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        stringResource(R.string.settings_about_developer, DEVELOPER),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Column(
+        Modifier.fillMaxWidth().clickable {
+            // Without a browser nothing opens; the address is on the screen.
+            runCatching { uriHandler.openUri(page) }
+        }.padding(vertical = 8.dp),
+    ) {
+        Text(stringResource(R.string.settings_about_project), style = MaterialTheme.typography.bodyLarge)
+        Text(page, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+private const val DEVELOPER = "Peter Kossek"

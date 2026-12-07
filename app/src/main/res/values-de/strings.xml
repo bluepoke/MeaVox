@@ -157,6 +157,10 @@
     <string name="settings_name">Name</string>
     <string name="settings_licenses">Lizenzen von Drittanbietern</string>
     <string name="settings_licenses_hint">Was MeaVox enthält oder herunterlädt, und unter welchen Lizenzen.</string>
+    <string name="settings_about">Über %1$s</string>
+    <string name="settings_about_version">Version %1$s</string>
+    <string name="settings_about_developer">Entwickelt von %1$s</string>
+    <string name="settings_about_project">Quellcode und Kontakt</string>
     <string name="licenses_title">Lizenzen von Drittanbietern</string>
     <string name="licenses_no_license">Keine Lizenz</string>
     <string name="licenses_intro">MeaVox ist freie Software unter der GNU GPL, Version 3 oder später. Die App enthält die hier aufgeführten Werke anderer oder lädt sie herunter, wenn sie gebraucht werden. Öffne einen Eintrag für seine Lizenz.</string>
