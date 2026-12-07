@@ -165,3 +165,17 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from a
 5. **When Separation finishes.** Let the Separating Track play until vocal removal is done: the Instrumental takes over without a pause.
 6. **Record at once.** Near the end, switch and tap Record right away: the Take is recorded over what played, "Switches once this Take is done." shows, and the new choice plays after Keep.
 7. **Memory.** `adb shell dumpsys meminfo eu.schicht8.meavox` after ten switches shows about as much native heap as after one.
+
+## Updating MeaVox Max from one release to the next (#61)
+
+Prerequisites: MeaVox Max installed from GitHub Releases in a version that updates itself (a debug build doesn't offer updates, ADR 25), a newer release published, a Track with a kept Take, and a second Track to separate.
+
+1. **Off by default.** After a fresh install, "Check for updates once a day" in Settings → About is off.
+2. **Check.** "Check for updates" shows the new version with its size and link. Nothing is downloaded. In flight mode it says that GitHub can't be reached.
+3. **Notification.** Switch the daily check on and allow notifications: the update is notified. Tap it: Settings opens at the update. With the app closed (swiped from the recent apps), tapping it does the same.
+4. **Not now.** Switch off and on again and swipe the notification away. Repeat: it isn't notified any more, but Settings still offers it.
+5. **Cancel.** Tap "Update", then "Cancel": the offer is back. Update again and leave the app until the download is done: a notification says it is ready and leads to "Install" in Settings, also after the app was swiped from the recent apps.
+6. **Refuse.** Tap "Update" and wait for Android's installer. Refuse the permission to install from MeaVox Max: the app works on, and "Install" opens the installer again without a download. Cancel its dialog: the same.
+7. **During a Take.** Start the download, go to a Track and record until it is done: nothing interrupts the recording or Review. After Keep, "Install" in Settings opens the installer.
+8. **Update.** Start separating the second Track, then install. The app closes. Without opening it, the Separation goes on (its notification comes back). Open the app: the new version shows in Settings, with all Tracks, Takes and settings, and "Check for updates" says it is the newest.
+9. **From F-Droid** (once it is there): Settings → About shows nothing about updates.

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="update_check">Nach Updates suchen</string>
+    <string name="update_checking">Suche nach Updates …</string>
+    <string name="update_none">Du hast die neueste Version.</string>
+    <string name="update_automatic">Einmal am Tag nach Updates suchen</string>
+    <string name="update_automatic_hint">Fragt GitHub nach einer neuen Version und benachrichtigt dich, wenn es eine gibt. Nichts wird heruntergeladen oder installiert, bevor du es bestätigst.</string>
+    <string name="update_available">Version %1$s ist verfügbar</string>
+    <string name="update_size">Download: %1$s</string>
+    <string name="update_page">Diese Version auf GitHub ansehen</string>
+    <string name="update_start">Aktualisieren</string>
+    <string name="update_declined">Über diese Version wirst du nicht mehr benachrichtigt.</string>
+    <string name="update_ready">Das Update ist heruntergeladen. Android bittet dich, die Installation zu bestätigen, und beim ersten Mal, die Installation von Apps aus MeaVox Max zu erlauben. Für das Update schließt sich die App; öffne sie danach wieder. Deine Songs, Takes und Einstellungen bleiben erhalten.</string>
+    <string name="update_install">Installieren</string>
+    <string name="update_wrong_checksum">Der Download passt nicht zur veröffentlichten Prüfsumme und wurde gelöscht.</string>
+    <string name="update_not_an_app">Der Download ist keine App, die Android lesen kann, und wurde gelöscht.</string>
+    <string name="update_other_app">Der Download ist eine andere App und wurde gelöscht.</string>
+    <string name="update_other_certificate">Der Download ist nicht mit dem Schlüssel von MeaVox Max signiert und wurde gelöscht.</string>
+    <string name="update_not_newer">Der Download ist nicht neuer als die installierte Version und wurde gelöscht.</string>
+    <string name="update_take_in_progress">Das Update startet die App neu. Behalte oder verwirf zuerst deinen Take.</string>
+    <string name="update_installation_failed">Android konnte das Update nicht installieren.</string>
+    <string name="update_notification_channel">App-Updates</string>
+    <string name="update_notification_title">MeaVox Max %1$s ist verfügbar</string>
+    <string name="update_notification_text">Tippen, um das Update anzusehen.</string>
+    <string name="update_notification_ready_title">MeaVox Max %1$s ist heruntergeladen</string>
+    <string name="update_notification_ready_text">Tippen, um es zu installieren.</string>
+    <string name="update_notification_downloading">MeaVox Max %1$s</string>
+</resources>

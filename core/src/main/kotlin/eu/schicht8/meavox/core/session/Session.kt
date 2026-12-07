@@ -105,6 +105,16 @@ class Session private constructor(
         get() = combine(_state, engine.playback) { state, playback -> playback.playing || state is SessionState.CountingDown }
             .distinctUntilChanged()
 
+    /**
+     * A Take isn't stored yet: from the countdown until it is kept or discarded in Review (#61). It is lost
+     * if the app ends now.
+     */
+    internal val takeInProgress: Boolean
+        get() = !closed.get() && when (_state.value) {
+            is SessionState.CountingDown, is SessionState.Recording, is SessionState.Review -> true
+            SessionState.Idle, is SessionState.PlayingTake, is SessionState.PreviewingMix -> false
+        }
+
     /** The microphone meter: level, clipping and which microphone is in use. */
     val input: StateFlow<InputLevel> get() = engine.input
 

@@ -29,7 +29,10 @@ class Sessions(
     private val newTakeId: () -> TakeId = { TakeId(UUID.randomUUID().toString()) },
 ) {
     private val mutex = Mutex()
-    private var current: Session? = null
+    @Volatile private var current: Session? = null
+
+    /** A Take is being recorded or reviewed in the open Session; it isn't stored yet, so the app mustn't end now (#61). */
+    val takeInProgress: Boolean get() = current?.takeInProgress == true
 
     /**
      * Opens a Session on the Track, with its Backing Audio loaded and the Audio Engine in

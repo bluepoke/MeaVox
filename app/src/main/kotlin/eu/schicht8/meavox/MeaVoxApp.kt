@@ -25,5 +25,6 @@ class MeaVoxApp : Application() {
             container.squareCovers()
             container.queueMissingCovers()
         }
+        container.appScope.launch { container.updates.start() }
     }
 }

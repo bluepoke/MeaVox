@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Installing its own updates from GitHub Releases, once the user confirms (#61, ADR 25). MeaVox must not have this. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application>
         <activity
             android:name=".MainActivity"
@@ -14,6 +17,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".updating.InstallationReceiver" android:exported="false" />
+        <receiver android:name=".updating.UpdateDeclinedReceiver" android:exported="false" />
+        <receiver android:name=".updating.UpdatedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

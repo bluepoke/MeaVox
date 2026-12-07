@@ -69,8 +69,8 @@ android {
         applicationId = "eu.schicht8.meavox"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.compileSdk.get().toInt()
-        versionCode = 5
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "1.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -138,8 +138,12 @@ android {
     }
 }
 
+/** Each variant's merged manifest, as it ships, for the unit tests that check its permissions (#61). */
+val mergedManifests = mutableMapOf<String, Provider<RegularFile>>()
+
 androidComponents {
     onVariants { variant ->
+        mergedManifests[variant.name] = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
         val texts = tasks.register<LicenseTexts>("${variant.name}LicenseTexts") {
             licenses.set(rootProject.layout.projectDirectory.dir("docs/licenses"))
             appLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))
@@ -155,6 +159,9 @@ tasks.withType<Test>().configureEach {
     val texts = tasks.named<LicenseTexts>("${variant}LicenseTexts")
     dependsOn(texts)
     systemProperty("meavox.licenseTexts", texts.get().outputDirectory.get().asFile.resolve("licenses").path)
+    val manifest = mergedManifests.getValue(variant)
+    inputs.file(manifest)
+    jvmArgumentProviders += CommandLineArgumentProvider { listOf("-Dmeavox.mergedManifest=${manifest.get().asFile.path}") }
 }
 
 dependencies {
@@ -173,6 +180,8 @@ dependencies {
     implementation(project(":coverart"))
     // ADR 1: the NewPipe Sources ship in the network flavor only.
     "networkImplementation"(project(":newpipe"))
+    // ADR 25: only MeaVox Max updates itself.
+    "networkImplementation"(project(":updates"))
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.onnxruntime.android)
     implementation(libs.core.ktx)

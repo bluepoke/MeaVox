@@ -1,6 +1,6 @@
 # 10. Track identity and processing pipeline
 
-- Status: Accepted (amended by ADR 14, ADR 17, ADR 20, ADR 22)
+- Status: Accepted (amended by ADR 14, ADR 17, ADR 20, ADR 22, ADR 25)
 - Date: 2026-11-15
 
 ## Decision
@@ -25,7 +25,7 @@ A Separation job is keyed by Track **and** Separation Model (`separate:<track>:<
 A Track re-separated after it was Ready keeps its previous model while the new one runs, `Separating(model, previous)`, and after the new one failed, `Failed(step, reason, previous)`. That model's Instrumental plays meanwhile. Re-separating back to it makes the Track Ready at once, and the running job is stopped as above. See ADR 22.
 
 ## Note: notification permission (#27)
-On Android 13+ the progress notification needs the `POST_NOTIFICATIONS` permission. MeaVox asks for it once, when a Track is first `Separating` (with a short explanation first), not at app start. If the user declines, the steps still run as foreground jobs, but their notification stays hidden until notifications are allowed in the system settings; the Library and the Track's screen show the progress either way. The app doesn't ask again.
+On Android 13+ the progress notification needs the `POST_NOTIFICATIONS` permission. MeaVox asks for it once, when a Track is first `Separating` (with a short explanation first), not at app start. If the user declines, the steps still run as foreground jobs, but their notification stays hidden until notifications are allowed in the system settings; the Library and the Track's screen show the progress either way. The app doesn't ask again for this. MeaVox Max also asks when the user switches on the daily check for updates ([ADR 25](0025-meavox-max-updates-itself.md)).
 
 ## Note: a Track's title and artist when it is added (#52, 2026-11-27)
 The import sheet (search result, shared link, picked or shared file, ADR 19) now also has editable **Title** and **Artist** fields, and the

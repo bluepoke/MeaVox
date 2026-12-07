@@ -24,3 +24,4 @@
 - [22. The previous Instrumental plays while a Track is re-separated](0022-previous-instrumental-plays-while-reseparating.md)
 - [23. Latency Correction by ear, and Monitoring](0023-latency-correction-by-ear-and-monitoring.md)
 - [24. Two apps from one code base: MeaVox on Google Play, MeaVox Max on F-Droid and GitHub Releases](0024-two-apps-meavox-and-meavox-max.md)
+- [25. MeaVox Max updates itself from GitHub Releases, once the user confirms](0025-meavox-max-updates-itself.md)

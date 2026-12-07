@@ -9,7 +9,7 @@ It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-me
 | **MeaVox** (`eu.schicht8.meavox`) | your own audio and video files | Google Play (planned) |
 | **MeaVox Max** (`eu.schicht8.meavox.max`) | your own files, and YouTube and Bandcamp through NewPipeExtractor | [GitHub Releases](https://github.com/bluepoke/MeaVox/releases); F-Droid (planned) |
 
-> **Status:** the features below work; releases are numbered 0.9.x until v1 is finished. What is still open is in the [issues](https://github.com/bluepoke/MeaVox/issues).
+> **Status:** v1 is finished and released as 1.0.0. What is still open is in the [issues](https://github.com/bluepoke/MeaVox/issues).
 
 ## Features
 
@@ -21,6 +21,7 @@ It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-me
 - **Lyrics**: fetched from [LRCLIB](https://lrclib.net), shown as pages or karaoke-style synced lines. Includes an offset adjustment.
 - **Takes and mixing**: record many takes per song and mix them non-destructively, with levels, alignment nudge, a guide vocal and vocal effects (reverb, compression, high-pass).
 - **Export**: WAV, MP3 or M4A/AAC with tags and cover art, saved to `Music/MeaVox/` or shared. Covers come from the source or the imported file, or from a search on MusicBrainz.
+- **Updates** (MeaVox Max from GitHub Releases): checks for a new version when you ask, or daily if you switch that on, and installs it once you confirm ([ADR 25](docs/adr/0025-meavox-max-updates-itself.md)).
 
 ## Architecture at a glance
 
@@ -43,6 +44,7 @@ Modules:
 - `separation`: the `Separator` in pure Kotlin: the Separation Model catalogue and its download, DSP, and chunked Separation checkpointed per segment, on ONNX Runtime (ADR 15)
 - `lyrics`: the `LyricsProvider` for LRCLIB, in pure Kotlin (ADR 6)
 - `newpipe`: the NewPipe Sources, YouTube and Bandcamp; only MeaVox Max contains it (ADR 1)
+- `updates`: the updates of MeaVox Max from GitHub Releases, in pure Kotlin; only MeaVox Max contains it (ADR 25)
 - `export`: encoders for WAV, MP3 (LAME) and M4A/AAC, their tags, and the output to `Music/MeaVox/` (ADR 8)
 - `lint-checks`: the project's own Lint checks (UI text comes from string resources, #43)
 - `spikes/*`: throwaway spikes that validate ADRs on hardware ([`audio-engine`](docs/spikes/audio-engine-spike.md), [`separation`](docs/spikes/separation-spike.md)); not shipped
@@ -87,7 +89,7 @@ Release builds are signed from the environment only, never from a file in the re
 ./gradlew assembleNetworkRelease   # MeaVox Max as an APK, signed with the release key
 ```
 
-Pushing a tag `v<versionName>` (the `versionName` in `app/build.gradle.kts`, e.g. `v0.9.0`) builds MeaVox Max, signs it with the key in the repository secrets `MEAVOX_MAX_KEYSTORE_BASE64` (the keystore, base64), `MEAVOX_MAX_STORE_PASSWORD`, `MEAVOX_MAX_KEY_ALIAS` and `MEAVOX_MAX_KEY_PASSWORD`, and publishes it to GitHub Releases. What the Play Console asks for is in [`docs/play/`](docs/play/README.md), the F-Droid recipe draft in [`docs/fdroid/`](docs/fdroid/eu.schicht8.meavox.max.yml).
+Pushing a tag `v<versionName>` (the `versionName` in `app/build.gradle.kts`, e.g. `v0.9.0`) builds MeaVox Max, signs it with the key in the repository secrets `MEAVOX_MAX_KEYSTORE_BASE64` (the keystore, base64), `MEAVOX_MAX_STORE_PASSWORD`, `MEAVOX_MAX_KEY_ALIAS` and `MEAVOX_MAX_KEY_PASSWORD`, and publishes it to GitHub Releases, where installed versions find it (ADR 25). What the Play Console asks for is in [`docs/play/`](docs/play/README.md), the F-Droid recipe draft in [`docs/fdroid/`](docs/fdroid/eu.schicht8.meavox.max.yml).
 
 Without Android Studio's environment, point Gradle at a JDK first, for example its bundled runtime:
 

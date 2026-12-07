@@ -1,6 +1,6 @@
 # 24. Two apps from one code base: MeaVox on Google Play, MeaVox Max on F-Droid and GitHub Releases
 
-- Status: Accepted (amends ADR 1, ADR 8, ADR 15, ADR 19)
+- Status: Accepted (amends ADR 1, ADR 8, ADR 15, ADR 19), amended by [ADR 25](0025-meavox-max-updates-itself.md) (MeaVox Max updates itself from GitHub Releases)
 - Date: 2026-11-27
 
 ## Context

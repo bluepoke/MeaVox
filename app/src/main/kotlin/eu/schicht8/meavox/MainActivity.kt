@@ -49,6 +49,8 @@ import eu.schicht8.meavox.ui.settings.SettingsRoute
 import eu.schicht8.meavox.ui.splash.SplashAnimation
 import eu.schicht8.meavox.ui.storage.StorageRoute
 import eu.schicht8.meavox.ui.theme.MeaVoxTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 
 class MainActivity : ComponentActivity() {
     private val container by lazy { (application as MeaVoxApp).container }
@@ -60,8 +62,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        val showSplash = savedInstanceState == null && intent?.action != Intent.ACTION_SEND
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) {
+            handleShare(intent)
+            handleUpdate(intent)
+        }
+        val showSplash = savedInstanceState == null && intent?.action != Intent.ACTION_SEND && !updateAsked.value
         setContent {
             MeaVoxTheme {
                 val nav = rememberNavController()
@@ -87,6 +92,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                LaunchedEffect(Unit) {
+                    // On top of what is open: an open Track stays as it is.
+                    updateAsked.filter { it }.collect { nav.navigate(SETTINGS) { launchSingleTop = true } }
+                }
                 PendingImportSheet()
                 NotificationPermissionPrompt(container.notificationPrompt)
                 NavHost(nav, startDestination = LIBRARY) {
@@ -101,7 +110,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     composable(SETTINGS) {
-                        SettingsRoute(container.modelChoices, container.settingsRepository, onLicenses = { nav.navigate(LICENSES) })
+                        val toUpdate by updateAsked.collectAsStateWithLifecycle()
+                        SettingsRoute(
+                            container.modelChoices, container.settingsRepository, container.updates,
+                            toUpdate = toUpdate,
+                            onUpdateShown = { updateAsked.value = false },
+                            onLicenses = { nav.navigate(LICENSES) },
+                        )
                     }
                     composable(LICENSES) {
                         LicensesRoute(modelName = container.modelChoices::nameOf)
@@ -161,6 +176,15 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+        handleUpdate(intent)
+    }
+
+    /** The user tapped an update's notification and Settings hasn't shown it yet (#61). */
+    private val updateAsked = MutableStateFlow(false)
+
+    private fun handleUpdate(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (container.updates.isAskedFor(intent)) updateAsked.value = true
     }
 
     /** A file or link shared into MeaVox from another app (Share → MeaVox). */

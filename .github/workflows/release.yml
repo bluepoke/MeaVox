@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Tagging a release (v<versionName>, e.g. v0.9.0) builds MeaVox Max, signs it with the project's key
-# and publishes it to GitHub Releases (#21, ADR 24). MeaVox for Google Play is uploaded by hand (#45).
+# and publishes it to GitHub Releases (#21, ADR 24). Installed versions look for the tag and the files'
+# names to update themselves (ADR 25), so neither may change. MeaVox for Google Play is uploaded by hand (#45).
 name: Release
 
 on:

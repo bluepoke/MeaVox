@@ -30,6 +30,7 @@ import kotlin.test.assertTrue
 /**
  * Whether something runs in the Session (#48), which keeps the screen on: the Track's screen must
  * not time out while the singer listens, waits for the countdown, sings or hears a Take or a Mix back.
+ * And whether a Take is in progress (#61), which would be lost if the app were updated now.
  */
 class SessionRunningTest {
     private val trackId = TrackId(SourceId("fake"), "v1")
@@ -137,6 +138,42 @@ class SessionRunningTest {
         assertTrue(session.isRunning(), "the Mix Preview plays")
         session.stop()
         assertFalse(session.isRunning(), "the Mix Preview stopped")
+    }
+
+    @Test
+    fun `a Take is in progress from the countdown until it is kept or discarded, also while Review is paused`() = runTest {
+        assertFalse(sessions.takeInProgress, "no Session")
+        val session = open()
+        session.play()
+        assertFalse(sessions.takeInProgress, "free playback")
+        session.setCountdownEnabled(true)
+
+        launch { session.record() }
+        runCurrent()
+        assertTrue(sessions.takeInProgress, "counting down")
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertTrue(sessions.takeInProgress, "recording")
+        engine.advance(2_000)
+        session.stop()
+        session.pause()
+        assertTrue(sessions.takeInProgress, "in Review, paused")
+        val take = session.keep()
+        assertFalse(sessions.takeInProgress, "kept")
+
+        session.play(take.id)
+        assertFalse(sessions.takeInProgress, "a kept Take plays")
+    }
+
+    @Test
+    fun `leaving the Session ends its Take`() = runTest {
+        val session = open()
+        session.record()
+        assertTrue(sessions.takeInProgress)
+
+        session.close()
+
+        assertFalse(sessions.takeInProgress)
     }
 
     private companion object {

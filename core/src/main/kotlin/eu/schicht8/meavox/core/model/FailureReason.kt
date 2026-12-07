@@ -2,7 +2,7 @@
 package eu.schicht8.meavox.core.model
 
 /**
- * Why a step of the Track Pipeline or a Lyrics search failed, or waits to try again. The domain core
+ * Why a step of the Track Pipeline, a Lyrics search or an update of MeaVox Max (#61) failed, or waits to try again. The domain core
  * carries no display text (#43): the UI words [kind] in the user's language. [service] names the
  * Source or Lyrics provider involved ("YouTube", "LRCLIB"), and [detail] is shown as it is: a
  * server's status code, a library's own error message.
@@ -77,7 +77,7 @@ enum class FailureKind {
 
     // Lyrics.
 
-    /** The Lyrics provider (or the cover search, #51) sent an answer that can't be read. */
+    /** The Lyrics provider (or the cover search, #51, or GitHub, #61) sent an answer that can't be read. */
     AnswerUnreadable,
 
     /** Anything else; [FailureReason.detail] says what, as the error put it. Also a reason stored before #43. */

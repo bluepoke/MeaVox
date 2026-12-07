@@ -2,6 +2,9 @@
 # https://gitlab.com/fdroid/fdroiddata as metadata/eu.schicht8.meavox.max.yml with the merge request of #45.
 # The name, summary, description and icon come from the repository's fastlane/metadata/android/, which
 # F-Droid reads for this app (the Play listing of MeaVox lives in app/src/local/fastlane/ instead).
+#
+# For the reviewers: the app can update itself from GitHub Releases, but not when F-Droid signed or installed
+# it (ADR 25). It then neither checks for updates nor offers them.
 Categories:
   - Multimedia
 License: GPL-3.0-or-later

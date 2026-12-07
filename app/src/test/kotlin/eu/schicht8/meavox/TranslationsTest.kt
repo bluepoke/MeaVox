@@ -45,8 +45,11 @@ class TranslationsTest {
     /** A string or plural: whether it is translated, and its text per quantity ("" for a plain string). */
     private class Entry(val translatable: Boolean, val texts: Map<String, String>)
 
-    private fun strings(folder: String): Map<String, Entry> {
-        val file = File("src/main/res/$folder/strings.xml")
+    /** The strings both apps have, and those only MeaVox Max has (#61). */
+    private fun strings(folder: String): Map<String, Entry> = stringsOf("main", folder) + stringsOf("network", folder)
+
+    private fun stringsOf(sourceSet: String, folder: String): Map<String, Entry> {
+        val file = File("src/$sourceSet/res/$folder/strings.xml")
         val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement
         val entries = mutableMapOf<String, Entry>()
         val nodes = root.childNodes

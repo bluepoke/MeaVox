@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import eu.schicht8.meavox.BuildConfig
+import eu.schicht8.meavox.FlavorUpdates
 import eu.schicht8.meavox.R
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.session.SettingsRepository
@@ -44,11 +46,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Settings: the Default Separation Model (ADR 19), the singer's name, which Mix Exports are tagged with
- * (#15), the way to the third-party licenses (#21), and who makes the app, with its version and project page.
+ * (#15), the way to the third-party licenses (#21), and who makes the app, with its version, its updates
+ * (#61, MeaVox Max only) and project page. With [toUpdate] it scrolls to them, then calls [onUpdateShown].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsRoute(choices: ModelChoices, settings: SettingsRepository, onLicenses: () -> Unit) {
+internal fun SettingsRoute(
+    choices: ModelChoices,
+    settings: SettingsRepository,
+    updates: FlavorUpdates,
+    toUpdate: Boolean,
+    onUpdateShown: () -> Unit,
+    onLicenses: () -> Unit,
+) {
     var options by remember { mutableStateOf<List<ModelOption>>(emptyList()) }
     var default by remember { mutableStateOf<SeparationModelId?>(null) }
     var singer by remember { mutableStateOf<String?>(null) }
@@ -60,9 +70,18 @@ fun SettingsRoute(choices: ModelChoices, settings: SettingsRepository, onLicense
         singer = settings.singerName().orEmpty()
     }
     val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    // Once everything above them is there.
+    val loaded = options.isNotEmpty() && singer != null
+    LaunchedEffect(toUpdate, loaded) {
+        if (!toUpdate || !loaded) return@LaunchedEffect
+        withFrameNanos { }
+        scroll.animateScrollTo(scroll.maxValue)
+        onUpdateShown()
+    }
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings_title)) }) }) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(stringResource(R.string.settings_default_model), style = MaterialTheme.typography.titleMedium)
@@ -105,15 +124,15 @@ fun SettingsRoute(choices: ModelChoices, settings: SettingsRepository, onLicense
                 )
             }
             Spacer(Modifier.height(16.dp))
-            About()
+            About(updates)
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-/** The app's name (MeaVox or MeaVox Max) and version, its developer, and the project's page, where they can be reached. */
+/** The app's name (MeaVox or MeaVox Max) and version, its developer, its updates, and the project's page, where they can be reached. */
 @Composable
-private fun About() {
+private fun About(updates: FlavorUpdates) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val appName = remember(context) { context.applicationInfo.loadLabel(context.packageManager).toString() }
@@ -129,6 +148,7 @@ private fun About() {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    updates.Settings()
     Column(
         Modifier.fillMaxWidth().clickable {
             // Without a browser nothing opens; the address is on the screen.

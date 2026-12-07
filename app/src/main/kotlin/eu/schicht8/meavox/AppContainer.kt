@@ -159,6 +159,9 @@ class AppContainer(private val context: Context) {
     val downloadTrack: DownloadTrack by lazy { DownloadTrack(trackRepository, trackFiles, sources, HttpMediaDownloader(), coverArtLoader) }
     val linkImporter: LinkImporter by lazy { LinkImporter(appScope, LookUpSharedLink(sources), trackRepository, library) }
 
+    // Updates from GitHub Releases (#61, ADR 25): none in the local flavor, which Google Play updates.
+    internal val updates: FlavorUpdates by lazy { FlavorUpdates(context, takeInProgress = { sessions.takeInProgress }) }
+
     /** A picked or shared song waiting for the import sheet (ADR 19); null when none is. */
     val pendingImport = MutableStateFlow<PendingImport?>(null)
 
