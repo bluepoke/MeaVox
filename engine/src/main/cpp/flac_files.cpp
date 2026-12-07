@@ -46,7 +46,7 @@ FLAC__StreamDecoderWriteStatus onFrame(const FLAC__StreamDecoder *, const FLAC__
                                        const FLAC__int32 *const buffer[], void *data) {
     auto *reader = static_cast<Reader *>(data);
     const int channels = static_cast<int>(frame->header.channels);
-    const float scale = 1.0f / static_cast<float>(1 << (frame->header.bits_per_sample - 1));
+    const float scale = 1.0f / static_cast<float>(1u << (frame->header.bits_per_sample - 1));
     for (uint32_t i = 0; i < frame->header.blocksize; ++i) {
         for (int c = 0; c < channels; ++c) reader->pending.push_back(static_cast<float>(buffer[c][i]) * scale);
     }
@@ -115,8 +115,8 @@ JNI_FN(jboolean, closeWriter)(JNIEnv *, jobject, jlong handle) {
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
-// Returns 0 if the file can't be opened as FLAC. info receives channels, sample rate.
-JNI_FN(jlong, openReader)(JNIEnv *env, jobject, jstring path, jintArray info) {
+// Returns 0 if the file can't be opened as FLAC. info receives channels, sample rate, frames (0 if the file doesn't say).
+JNI_FN(jlong, openReader)(JNIEnv *env, jobject, jstring path, jlongArray info) {
     auto *reader = new Reader();
     reader->decoder = FLAC__stream_decoder_new();
     bool ok = reader->decoder &&
@@ -129,8 +129,8 @@ JNI_FN(jlong, openReader)(JNIEnv *env, jobject, jstring path, jintArray info) {
         delete reader;
         return 0;
     }
-    jint values[2] = {reader->channels, reader->sampleRate};
-    env->SetIntArrayRegion(info, 0, 2, values);
+    const jlong values[3] = {reader->channels, reader->sampleRate, static_cast<jlong>(reader->totalFrames)};
+    env->SetLongArrayRegion(info, 0, 3, values);
     return reinterpret_cast<jlong>(reader);
 }
 

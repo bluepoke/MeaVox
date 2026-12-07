@@ -7,7 +7,7 @@ import java.io.IOException
 /**
  * 24-bit FLAC files of float PCM through libFLAC, written and read in blocks (ADR 8). Used for the
  * stems and Separation checkpoints, which must read back exactly as written (the platform's FLAC
- * decoder may hand out 16-bit samples).
+ * decoder may hand out 16-bit samples or lose the last blocks), and by [AudioDecoder] for every FLAC file.
  */
 object FlacFiles {
     init {
@@ -56,8 +56,14 @@ object FlacFiles {
     }
 
     /** One file being read, block by block, at the pace of its caller. */
-    class Reader internal constructor(private val file: File, private var handle: Long, val channels: Int, val sampleRate: Int) :
-        AutoCloseable {
+    class Reader internal constructor(
+        private val file: File,
+        private var handle: Long,
+        val channels: Int,
+        val sampleRate: Int,
+        /** The file's length as its header states it, 0 if it doesn't. */
+        val totalFrames: Long,
+    ) : AutoCloseable {
         /** Reads up to [maxFrames] interleaved frames into [out]; returns how many, 0 at the end. */
         fun read(out: FloatArray, maxFrames: Int): Int {
             check(handle != 0L) { "closed" }
@@ -76,10 +82,10 @@ object FlacFiles {
 
     /** Opens [file] for reading. */
     fun reader(file: File): Reader {
-        val info = IntArray(2)
+        val info = LongArray(3)
         val handle = openReader(file.path, info)
         if (handle == 0L) throw IOException("could not read $file as FLAC")
-        return Reader(file, handle, info[0], info[1])
+        return Reader(file, handle, info[0].toInt(), info[1].toInt(), info[2])
     }
 
     /** Reads [file] into [sink]. Blocking; interrupting the thread cancels it. */
@@ -101,7 +107,7 @@ object FlacFiles {
     private external fun openWriter(path: String, channels: Int, sampleRate: Int): Long
     private external fun write(handle: Long, interleaved: FloatArray, frames: Int): Boolean
     private external fun closeWriter(handle: Long): Boolean
-    private external fun openReader(path: String, info: IntArray): Long
+    private external fun openReader(path: String, info: LongArray): Long
     private external fun read(handle: Long, out: FloatArray, maxFrames: Int): Int
     private external fun closeReader(handle: Long)
 }

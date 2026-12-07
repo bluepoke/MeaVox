@@ -69,8 +69,8 @@ android {
         applicationId = "eu.schicht8.meavox"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.compileSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.9.0"
+        versionCode = 2
+        versionName = "0.9.1"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

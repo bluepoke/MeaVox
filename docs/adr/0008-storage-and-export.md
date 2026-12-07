@@ -22,6 +22,9 @@
 ## Note: Take sample rate (#8)
 The Session timeline runs at the **loaded Backing Audio's sample rate**, not the device's native rate. The Audio Engine opens its streams at that rate and Oboe resamples to and from the device, so a band-limited resampler doesn't have to live in the app. Takes are therefore stored at the Backing Audio's rate, usually 44.1 or 48 kHz. Separation keeps stems sample-aligned with the Original Audio, at the same rate, so a Take fits both the Original Audio and the Instrumental. Takes are written as 24-bit FLAC through libFLAC.
 
+## Note: FLAC is read through libFLAC too (#41)
+`AudioDecoder` reads every FLAC file (stems, Takes, imported FLAC) through libFLAC and only everything else through MediaCodec. On a Galaxy Tab S6 Lite (Android 14) MediaExtractor hands out larger FLAC files in pieces of equal size, not block by block, and `c2.sec.flac.decoder` drops the blocks it still holds at the end of the stream, although it got every byte. The smaller the last blocks, the more are lost: up to 113 ms of the stems measured in #41, and 2.9 s of a test file ending in 3 s of silence. libFLAC, and a Pixel 9 Pro XL (Android 17), deliver every frame. libFLAC is also much faster there (1 to 2 s instead of 25 to 34 s for test files of 4:43). Stems and Takes now also play with their 24 bits where the platform hands out 16.
+
 ## Consequences
 - The NDK build bundles LAME and a FLAC codec (libFLAC, BSD). Keep LGPL compliance for LAME (dynamic linking, offer the source).
 - Offline Sessions without a kept video fall back to audio-only.

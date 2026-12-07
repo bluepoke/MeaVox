@@ -126,3 +126,12 @@ Prerequisites: a Ready Track with clear transients, wired headphones, and if pos
 8. **USB.** Over a USB interface, the switch is available, and the hint about Hardware Monitoring shows.
 9. **Route change.** With Monitoring on, unplug the headphones during playback and during a recording: nothing crashes or freezes, a recording ends in Review with what was recorded, Monitoring is off, and the output shows the speaker. Plug them back in: Monitoring stays off until switched on, and recording works.
 10. **Next Session.** Leave and reopen the Track: Monitoring is off, its level is the one set before.
+
+## Every frame of a FLAC file (#41)
+
+Prerequisites: a device whose own FLAC decoder loses the end of a file (Galaxy Tab S6 Lite, Android 14), a second one (e.g. a Pixel on Android 17), and a Ready Track on each.
+
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes on both; `AudioDecoderFlacTest` covers stems and Takes of different lengths.
+2. **Stems as long as the Original Audio.** Export the Track's backing at Transpose 0 as 16-bit WAV twice, once as Instrumental and once as Original. The two files differ by a few bytes at most (their titles). A lost block would make the Instrumental at least 5 KB smaller.
+3. **End of a song.** Play the Instrumental to its end: the last sound isn't cut off.
+4. **Loading time.** Opening a Ready Track starts playing about as fast as before. `adb logcat -s MeaVoxEngine` shows `playable after … ms` and `decoded fully in … ms`.

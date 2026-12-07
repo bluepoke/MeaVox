@@ -5,11 +5,17 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import java.io.File
+import java.io.IOException
 import java.nio.ByteOrder
 
 /**
  * Decodes the first audio track of a file (audio or video container) to float PCM, chunk by chunk.
  * Used for playback and, by the same code path, for Separation, so stems line up with what plays.
+ *
+ * FLAC files (stems, Takes, imported FLAC) are read through libFLAC, everything else through MediaCodec:
+ * on a Galaxy Tab S6 Lite the platform's FLAC decoder drops the blocks it still holds when the file ends,
+ * seconds of audio if it ends quietly (#41).
  */
 object AudioDecoder {
     interface Sink {
@@ -32,8 +38,59 @@ object AudioDecoder {
     internal fun requestedPcmEncoding(mime: String): Int? =
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) null else AudioFormat.ENCODING_PCM_FLOAT
 
+    /** Whether [file] is a FLAC file, by its content: the Original Audio is stored without an extension. */
+    internal fun isFlac(file: File): Boolean = try {
+        file.inputStream().use { input -> FLAC_MARKER.all { input.read() == it.code } }
+    } catch (_: IOException) {
+        false
+    }
+
     /** Blocking; call off the main thread. Interrupting the thread cancels the decode. */
     fun decode(path: String, sink: Sink) {
+        val file = File(path)
+        if (isFlac(file)) decodeFlac(file, sink) else decodeWithPlatform(path, sink)
+    }
+
+    private fun decodeFlac(file: File, sink: Sink) {
+        val reader = try {
+            FlacFiles.reader(file)
+        } catch (e: IOException) {
+            throw UnsupportedAudioException("can't read $file as FLAC", e)
+        }
+        reader.use {
+            val total = reader.totalFrames
+            val block = FloatArray(FLAC_BLOCK_FRAMES * reader.channels)
+            var done = 0L
+            var lastProgress = 0f
+            while (true) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException("decode cancelled")
+                // Never past the stated end: what may follow there (e.g. an ID3v1 tag) isn't audio.
+                val wanted = if (total > 0) minOf(total - done, FLAC_BLOCK_FRAMES.toLong()).toInt() else FLAC_BLOCK_FRAMES
+                if (wanted == 0) break
+                val frames = try {
+                    reader.read(block, wanted)
+                } catch (e: IOException) {
+                    throw UnsupportedAudioException("$file is damaged after $done frames", e)
+                }
+                if (frames == 0) break
+                if (done == 0L) sink.begin(reader.channels, reader.sampleRate, total)
+                sink.append(block, frames)
+                done += frames
+                val fraction = if (total > 0) done.toFloat() / total else 0f
+                if (fraction - lastProgress >= 0.01f) {
+                    lastProgress = fraction
+                    sink.progress(fraction)
+                }
+            }
+            if (done == 0L) throw UnsupportedAudioException("no audio in $file")
+            if (total > 0 && lastProgress < 1f) sink.progress(1f)
+        }
+    }
+
+    private const val FLAC_MARKER = "fLaC"
+    private const val FLAC_BLOCK_FRAMES = 4096
+
+    private fun decodeWithPlatform(path: String, sink: Sink) {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(path)
