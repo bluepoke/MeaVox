@@ -23,8 +23,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +46,7 @@ import kotlin.math.pow
  * Loading is progressive: Android's decoders run at only ~8× real time on weak devices (each
  * small MP3 frame is a round trip to the codec process), so the file keeps decoding in the
  * background while it already plays. [load] returns after [START_BUFFER_MS] are decoded.
- * The decoded audio is held in memory (one copy; see known limitations in the README).
+ * The decoded audio is held in memory (one copy, two during a [switchTo]; see known limitations in the README).
  *
  * In a Session the native streams run continuously (microphone once enabled; ADR 16),
  * and [playback] and [input] are published every [POSITION_INTERVAL_MS].
@@ -67,6 +69,7 @@ class OboeAudioEngine(context: Context) : AudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + control)
     private val loads = Mutex() // guards the fields below; loads and unloads never overlap
     private var decodeJob: Job? = null
+    private var switch: NextBacking? = null
     private var generation = 0L
     private var currentLoad: LoadId? = null
 
@@ -119,7 +122,7 @@ class OboeAudioEngine(context: Context) : AudioEngine {
                 // unload a newer load.
                 if (load != currentLoad) return@withLock
                 stopDecodingLocked()
-                NativePlayback.discardLoad(handle)
+                NativePlayback.discardLoad(handle, load = 0)
                 currentLoad = null
             }
         }
@@ -127,6 +130,8 @@ class OboeAudioEngine(context: Context) : AudioEngine {
 
     /** Cancels a background decode and resets the published state. Call with [loads] held. */
     private suspend fun stopDecodingLocked() {
+        switch?.stop()
+        switch = null
         decodeJob?.cancelAndJoin()
         decodeJob = null
         withContext(control) {
@@ -138,9 +143,10 @@ class OboeAudioEngine(context: Context) : AudioEngine {
 
     private suspend fun decode(file: AudioFile, onProgress: (Float) -> Unit, playable: CompletableDeferred<Unit>) {
         val started = System.nanoTime()
+        val sink = DecodeSink(file, onProgress, playable, started)
         try {
             try {
-                runInterruptible { AudioDecoder.decode(file.path, DecodeSink(file, onProgress, playable, started)) }
+                runInterruptible { AudioDecoder.decode(file.path, sink) }
             } catch (e: CancellationException) {
                 throw e // also an Exception: must not be mistaken for a decode error below
             } catch (e: CapacityExhausted) {
@@ -150,13 +156,14 @@ class OboeAudioEngine(context: Context) : AudioEngine {
                 // Playback already started: keep what decoded instead of pulling the audio away.
                 Log.w(TAG, "decoding ${file.path} failed part-way; playing the decoded part", e)
             }
-            NativePlayback.endLoad(handle)
+            NativePlayback.endLoad(handle, sink.load)
             Log.i(TAG, "decoded fully in ${(System.nanoTime() - started) / 1_000_000} ms")
             playable.complete(Unit) // short files: playable once complete
             onProgress(1f)
             withContext(control) { publish() }
         } catch (e: Throwable) {
-            NativePlayback.discardLoad(handle) // free a half-decoded song, also on cancellation
+            // Free a half-decoded song, also on cancellation, unless another took over from it (switchTo).
+            NativePlayback.discardLoad(handle, sink.load)
             playable.completeExceptionally(e)
             if (e is CancellationException) throw e
             Log.w(TAG, "could not decode ${file.path}", e)
@@ -173,14 +180,18 @@ class OboeAudioEngine(context: Context) : AudioEngine {
     ) : AudioDecoder.Sink {
         private var startFrames = Long.MAX_VALUE // known once the decoder reports the sample rate
 
+        /** The native load; 0 until the decoder delivers. */
+        var load = 0L
+            private set
+
         override fun begin(channels: Int, sampleRate: Int, estimatedFrames: Long) {
-            NativePlayback.beginLoad(handle, channels, sampleRate, estimatedFrames)
+            load = NativePlayback.beginLoad(handle, channels, sampleRate, estimatedFrames)
             startFrames = sampleRate.toLong() * START_BUFFER_MS / 1000
             Log.i(TAG, "decoding ${file.path}: $channels ch, $sampleRate Hz")
         }
 
         override fun append(interleaved: FloatArray, frames: Int) {
-            if (!NativePlayback.appendLoad(handle, interleaved, frames)) throw CapacityExhausted()
+            if (!NativePlayback.appendLoad(handle, load, interleaved, frames)) throw CapacityExhausted()
             if (!playable.isCompleted && NativePlayback.decodedFrames(handle) >= startFrames) {
                 Log.i(TAG, "playable after ${(System.nanoTime() - started) / 1_000_000} ms")
                 playable.complete(Unit)
@@ -195,6 +206,139 @@ class OboeAudioEngine(context: Context) : AudioEngine {
 
     /** The audio is longer than the reserved capacity (wrong duration in the container). */
     private class CapacityExhausted : RuntimeException()
+
+    // --- Switching the Backing Audio (#60) ---
+
+    /** The Backing Audio being switched to: the native load once it began (0 if it doesn't fit), and its decoding. */
+    private class NextBacking {
+        val load = CompletableDeferred<Long>()
+        lateinit var audioJob: Job
+        var guideJob: Job? = null
+
+        /** Decoding broke off before the end. */
+        @Volatile
+        var failed = false
+
+        private var abandoned = false
+
+        /** Begins the native load with [begin], unless it was abandoned before; 0 then. */
+        fun begin(begin: () -> Long): Long = synchronized(this) {
+            (if (abandoned) 0L else begin()).also { load.complete(it) }
+        }
+
+        /** From now on no native load begins; returns the one that did, or 0. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        fun abandon(): Long = synchronized(this) {
+            abandoned = true
+            if (load.isCompleted) load.getCompleted() else 0L
+        }
+
+        /** Ends the decoding; [load] is completed then, also if it never began. */
+        suspend fun stop() {
+            audioJob.cancelAndJoin()
+            guideJob?.cancelAndJoin()
+            load.complete(0)
+        }
+    }
+
+    override suspend fun switchTo(audio: AudioFile, guideVocal: AudioFile?): Boolean {
+        val started = System.nanoTime()
+        val next = NextBacking()
+        loads.withLock {
+            if (currentLoad == null || switch != null) return false
+            next.audioJob = scope.launch(Dispatchers.IO) { decodeNext(audio, next, withGuide = guideVocal != null) }
+            next.guideJob = guideVocal?.let { scope.launch(Dispatchers.IO) { decodeGuideOfNext(it, next) } }
+            switch = next
+        }
+        var switched = false
+        try {
+            val load = next.load.await()
+            switched = load != 0L && awaitSwitch(load) { next.failed }
+        } finally {
+            withContext(NonCancellable) {
+                loads.withLock {
+                    if (switch !== next) { // a newer load or an unload has already stopped it
+                        switched = false
+                        return@withLock
+                    }
+                    switch = null
+                    if (!switched) switched = !abandon(next)
+                    if (switched) takeOver(audio, next)
+                }
+            }
+        }
+        if (switched) Log.i(TAG, "switched to ${audio.path} after ${(System.nanoTime() - started) / 1_000_000} ms")
+        return switched
+    }
+
+    /** Waits until [load] plays alone; false if it is gone, or [failed] before it could. */
+    private suspend fun awaitSwitch(load: Long, failed: () -> Boolean): Boolean {
+        while (true) {
+            when (NativePlayback.finishSwitch(handle, load)) {
+                NativePlayback.SWITCHED -> return true
+                NativePlayback.SWITCH_GONE -> return false
+            }
+            if (failed()) return false
+            delay(SWITCH_POLL_MS)
+        }
+    }
+
+    /** Drops [next]; returns false if playback was already changing over to it, once that is done. */
+    private suspend fun abandon(next: NextBacking): Boolean {
+        val load = next.abandon()
+        if (load != 0L && !NativePlayback.cancelSwitch(handle, load) && awaitSwitch(load) { false }) return false
+        next.stop()
+        return true
+    }
+
+    /** [next] plays: its decoding goes on as that of the loaded audio, and the one before stops. */
+    private suspend fun takeOver(audio: AudioFile, next: NextBacking) {
+        decodeJob?.cancelAndJoin()
+        decodeJob = next.audioJob
+        withContext(control) {
+            guideJob?.cancelAndJoin()
+            guideJob = next.guideJob
+            publish(loaded = audio)
+        }
+    }
+
+    private suspend fun decodeNext(audio: AudioFile, next: NextBacking, withGuide: Boolean) {
+        var load = 0L
+        val sink = object : AudioDecoder.Sink {
+            override fun begin(channels: Int, sampleRate: Int, estimatedFrames: Long) {
+                load = next.begin { NativePlayback.beginSwitch(handle, channels, sampleRate, estimatedFrames, withGuide) }
+                if (load == 0L) throw UnsupportedAudioException("${audio.path} at $sampleRate Hz can't take over from the Backing Audio that plays")
+            }
+
+            override fun append(interleaved: FloatArray, frames: Int) {
+                if (!NativePlayback.appendLoad(handle, load, interleaved, frames)) throw CapacityExhausted()
+            }
+        }
+        try {
+            runInterruptible { AudioDecoder.decode(audio.path, sink) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: CapacityExhausted) {
+            Log.w(TAG, "${audio.path} is longer than expected; playing the first part only")
+        } catch (e: Exception) {
+            Log.w(TAG, "decoding ${audio.path} failed", e)
+            next.failed = true
+        }
+        if (load != 0L) NativePlayback.endLoad(handle, load) else next.load.complete(0)
+    }
+
+    private suspend fun decodeGuideOfNext(file: AudioFile, next: NextBacking) {
+        val load = next.load.await()
+        if (load == 0L) return
+        try {
+            decodeGuide(file, load) {}
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "could not load the Guide Vocal ${file.path}", e)
+        }
+        NativePlayback.endGuideLoad(handle, load)
+    }
 
     override fun play() {
         scope.launch {
@@ -399,21 +543,10 @@ class OboeAudioEngine(context: Context) : AudioEngine {
             guideJob?.cancelAndJoin()
             guideJob = scope.launch(Dispatchers.IO) {
                 try {
-                    // The stems are FLAC; read exactly as the Offline Render reads them.
-                    FlacFiles.reader(File(file.path)).use { reader ->
-                        if (!NativePlayback.beginGuideLoad(handle, reader.channels, reader.sampleRate)) {
-                            ready.complete(false)
-                            return@launch
-                        }
-                        val wanted = (fromMs + START_BUFFER_MS) * reader.sampleRate / 1000
-                        val block = FloatArray(GUIDE_BLOCK_FRAMES * reader.channels)
-                        while (isActive) {
-                            val n = reader.read(block, GUIDE_BLOCK_FRAMES)
-                            if (n == 0 || !NativePlayback.appendGuideLoad(handle, block, n)) break
-                            if (!ready.isCompleted && NativePlayback.guideDecodedFrames(handle) >= wanted) ready.complete(true)
-                        }
+                    val fits = decodeGuide(file, NativePlayback.audibleLoad(handle)) { decodedMs ->
+                        if (decodedMs >= fromMs + START_BUFFER_MS) ready.complete(true)
                     }
-                    ready.complete(true)
+                    ready.complete(fits)
                 } catch (e: CancellationException) {
                     ready.complete(false)
                     throw e
@@ -422,9 +555,30 @@ class OboeAudioEngine(context: Context) : AudioEngine {
                     ready.complete(false)
                 }
             }
+            // Also if it is cancelled before it runs.
+            guideJob?.invokeOnCompletion { ready.complete(false) }
         }
         return ready.await()
     }
+
+    /**
+     * Decodes [file] as the Guide Vocal of the Backing Audio [load], reporting how far it is. Returns false,
+     * without decoding, if it doesn't fit it.
+     */
+    private suspend fun decodeGuide(file: AudioFile, load: Long, onDecodedMs: (Long) -> Unit): Boolean =
+        // The stems are FLAC; read exactly as the Offline Render reads them.
+        FlacFiles.reader(File(file.path)).use { reader ->
+            if (!NativePlayback.beginGuideLoad(handle, load, reader.channels, reader.sampleRate)) return false
+            val block = FloatArray(GUIDE_BLOCK_FRAMES * reader.channels)
+            var decoded = 0L
+            while (currentCoroutineContext().isActive) {
+                val n = reader.read(block, GUIDE_BLOCK_FRAMES)
+                if (n == 0 || !NativePlayback.appendGuideLoad(handle, load, block, n)) break
+                decoded += n
+                onDecodedMs(decoded * 1000 / reader.sampleRate)
+            }
+            true
+        }
 
     override fun setGuideVocalLevel(level: Float) {
         scope.launch { NativePlayback.setGuideLevel(handle, level.coerceIn(0f, 1f)) }
@@ -539,6 +693,7 @@ class OboeAudioEngine(context: Context) : AudioEngine {
         /** About once a second at [POSITION_INTERVAL_MS]. */
         const val LATENCY_REFRESH_TICKS = 20
         const val GUIDE_BLOCK_FRAMES = 8192
+        const val SWITCH_POLL_MS = 20L
         const val TAG = "MeaVoxEngine"
     }
 }

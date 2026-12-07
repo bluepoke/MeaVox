@@ -27,9 +27,9 @@ class MonitoringAudioTest {
     fun openSession() {
         // Silent Backing Audio, so the output is what Monitoring adds.
         val frames = 6 * RATE
-        NativePlayback.beginLoad(handle, 2, RATE, frames.toLong())
-        NativePlayback.appendLoad(handle, FloatArray(frames * 2), frames)
-        NativePlayback.endLoad(handle)
+        val load = NativePlayback.beginLoad(handle, 2, RATE, frames.toLong())
+        NativePlayback.appendLoad(handle, load, FloatArray(frames * 2), frames)
+        NativePlayback.endLoad(handle, load)
         NativePlayback.setSessionMode(handle, true)
         assertTrue(NativePlayback.enableInput(handle))
     }

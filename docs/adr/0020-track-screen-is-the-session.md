@@ -28,3 +28,10 @@ Track detail played the Track and showed the Track Pipeline status, the Lyrics c
 
 ## Note: the screen stays on while the Session runs (#48, 2026-11-27)
 The Track's screen keeps the display on while something runs in the Session: audio plays (free playback, recording, Review, a kept Take, the Mix Preview) or the silent countdown before a Take counts. Paused or stopped, and on every other screen, the system screen timeout applies. It is the window flag only (`View.keepScreenOn`), with no wake lock and no permission; `Session.running` decides it.
+
+## Note: the switch has no pause (#60, 2026-12-07)
+"Heard at once" meant a pause until #60: the Session loaded the other file from its start, 0.3 to 0.4 s of silence on a Galaxy Tab S6 Lite, and some seconds late in a song. Now what plays goes on until the Audio Engine has decoded the other Backing Audio a second past the position (and to B of a Practice Loop). Then it fades over within 20 ms, at the same frames of the timeline.
+- The **fade comes before the stretcher**, so a transposed song and a Practice Loop run on across it. The Guide Vocal takes over with its Instrumental.
+- **The Session doesn't wait for it.** Late in a song in a format that decodes slowly (#59) it takes a while; the screen says "Switching…" and everything else works meanwhile. A Take started before the changeover is sung over what played, and the switch waits for the Take like any other. The last choice wins.
+- While paused, the other file is loaded as before. That also happens, with a pause, if it can't take over (another sample rate, which stems don't have).
+- Both are held in memory until the changeover, about 80 MB each for 4 minutes. Rejected: holding both all the time, which would double that for everyone who never switches; and decoding from the position first, which isn't sample-exact outside FLAC (#47).

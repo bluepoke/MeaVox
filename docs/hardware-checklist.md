@@ -78,7 +78,7 @@ Prerequisites: a Ready Track with a kept Take, a link to share that isn't in the
 
 1. **One screen.** Open a Track from the Library: lyrics on top, below the status, Lyrics, "Sing over", the transport, Transpose, the microphone, Takes and the Vocal-Free toggle. There is no Sing button.
 2. **Opens by itself.** Share the link: the Track's screen shows the download progress and the Lyrics, then the transport appears by itself once the download is done. "No vocals in this song?" shows meanwhile.
-3. **Switch while playing.** On the Ready Track, play from 1:00 and switch "Sing over" to **Original Audio** and back: each switch is heard at once at the same place, without stopping, and the kept Take still plays in sync over either.
+3. **Switch while playing.** On the Ready Track, play from 1:00 and switch "Sing over" to **Original Audio** and back: each switch is heard after a moment at the same place, without a pause (#60), and the kept Take still plays in sync over either.
 4. **Kept per Track.** Choose **Original Audio**, press Back and open the Track again: it is still chosen and plays.
 5. **Waits for the Take.** Record, and switch while recording: the backing doesn't change and "Switches once this Take is done." shows. After Keep or Discard the new choice plays.
 6. **Before Ready.** While a Track is "Removing vocals", **Instrumental** is greyed out with a reason and the original audio plays. If **Original Audio** is chosen when Separation finishes, it stays on the original audio; otherwise it switches to the Instrumental.
@@ -153,3 +153,15 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a second one (e.g. a Pixel on
 2. **Backing Export.** Export the Original Audio at Transpose 0 as 16-bit WAV: on the Tab it takes some seconds with a release build, not most of a minute. The progress runs to 100 %.
 3. **Same length.** Export the Instrumental the same way: the two files differ by a few bytes at most (their titles).
 4. **Playback.** Play the Original Audio from the start, seek to near its end, and let it play out: no gaps, clicks or cut-off end. Switching between Instrumental and Original Audio keeps the beat.
+
+## Switching the Backing Audio without a pause (#60)
+
+Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from an MP3 of about 4 minutes, and a Track that is still Separating.
+
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes; `BackingSwitchTest` covers the changeover itself, `OboeAudioEngineSwitchTest` the whole engine on the device's output.
+2. **Early and late.** While it plays, switch "Sing over" back and forth at about 0:30 and at about 3:30: no pause, click or jump, and the beat goes on. Late in the song the other one may take some seconds to come; "Switching…" shows until then and what played goes on.
+3. **Quickly back and forth.** Tap Instrumental and Original Audio several times in a row: playback goes on, and ends on the last choice.
+4. **Transposed, looped, guided.** Repeat with Transpose +2, inside a Practice Loop, and with the Guide Vocal up: each goes on across the switch. The Guide Vocal comes back together with the Instrumental.
+5. **When Separation finishes.** Let the Separating Track play until vocal removal is done: the Instrumental takes over without a pause.
+6. **Record at once.** Near the end, switch and tap Record right away: the Take is recorded over what played, "Switches once this Take is done." shows, and the new choice plays after Keep.
+7. **Memory.** `adb shell dumpsys meminfo eu.schicht8.meavox` after ten switches shows about as much native heap as after one.

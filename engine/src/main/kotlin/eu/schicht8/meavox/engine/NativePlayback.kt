@@ -29,11 +29,31 @@ internal object NativePlayback {
     /** [renderHeadless], with [inFrames] of mono [mic] as what the microphone heard meanwhile. */
     external fun renderHeadlessWithInput(handle: Long, out: FloatArray, frames: Int, mic: FloatArray, inFrames: Int)
     external fun destroyHeadless(handle: Long)
-    external fun beginLoad(handle: Long, channels: Int, sampleRate: Int, estimatedFrames: Long)
-    /** Returns false once the reserved capacity is exhausted: stop decoding. */
-    external fun appendLoad(handle: Long, interleaved: FloatArray, frames: Int): Boolean
-    external fun endLoad(handle: Long)
-    external fun discardLoad(handle: Long)
+    /** Replaces what is loaded; returns the id of the new load, never 0. */
+    external fun beginLoad(handle: Long, channels: Int, sampleRate: Int, estimatedFrames: Long): Long
+    /** Returns false once the reserved capacity is exhausted or [load] is gone: stop decoding. */
+    external fun appendLoad(handle: Long, load: Long, interleaved: FloatArray, frames: Int): Boolean
+    external fun endLoad(handle: Long, load: Long)
+    /** Stops playback and frees what is loaded, if it is [load]; whatever it is for 0. */
+    external fun discardLoad(handle: Long, load: Long)
+    /** The id of the Backing Audio that plays; 0 if none is loaded. */
+    external fun audibleLoad(handle: Long): Long
+
+    // Switching the Backing Audio during free playback (#60).
+    /**
+     * Starts loading the Backing Audio that takes over at the same frame once enough of it is decoded, filled like
+     * any load; with [withGuide], enough of its Guide Vocal too. Returns its id, or 0 if it doesn't fit the loaded one.
+     */
+    external fun beginSwitch(handle: Long, channels: Int, sampleRate: Int, estimatedFrames: Long, withGuide: Boolean): Long
+    /** [SWITCH_PENDING], [SWITCHED] once [load] plays alone and the one before is freed, or [SWITCH_GONE]. */
+    external fun finishSwitch(handle: Long, load: Long): Int
+    /** Drops [load] unless playback is changing over to it already; returns whether it was dropped. */
+    external fun cancelSwitch(handle: Long, load: Long): Boolean
+
+    /** Values of [finishSwitch], mirroring the native `SwitchResult` enum. */
+    const val SWITCH_PENDING = 0
+    const val SWITCHED = 1
+    const val SWITCH_GONE = 2
     external fun play(handle: Long): Boolean
     external fun pause(handle: Long)
     external fun seekTo(handle: Long, frame: Long)
@@ -83,9 +103,12 @@ internal object NativePlayback {
 
     // Mix Preview (#16). [reverb] is [REVERB_DRY], [REVERB_ROOM] or [REVERB_HALL].
     external fun setVocalEffects(handle: Long, reverb: Int, compression: Boolean, highPass: Boolean, tailFrames: Long)
-    external fun beginGuideLoad(handle: Long, channels: Int, sampleRate: Int): Boolean
-    /** Returns false once the reserved capacity is exhausted: stop decoding. */
-    external fun appendGuideLoad(handle: Long, interleaved: FloatArray, frames: Int): Boolean
+    /** Starts loading the Guide Vocal of the Backing Audio [load]. */
+    external fun beginGuideLoad(handle: Long, load: Long, channels: Int, sampleRate: Int): Boolean
+    /** Returns false once the reserved capacity is exhausted or [load] is gone: stop decoding. */
+    external fun appendGuideLoad(handle: Long, load: Long, interleaved: FloatArray, frames: Int): Boolean
+    /** No more of it comes, also if it couldn't be read. */
+    external fun endGuideLoad(handle: Long, load: Long)
     external fun clearGuide(handle: Long)
     external fun setGuideLevel(handle: Long, level: Float)
     external fun guideDecodedFrames(handle: Long): Long

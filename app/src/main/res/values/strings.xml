@@ -207,6 +207,7 @@
     <string name="backing_instrumental">Instrumental</string>
     <string name="backing_original">Original Audio</string>
     <string name="session_instrumental_later">The Instrumental can be chosen once vocal removal is done.</string>
+    <string name="session_switching">Switching…</string>
     <string name="session_switches_after_take">Switches once this Take is done.</string>
     <!-- %1$s is what failed (Download failed), %2$s why. -->
     <string name="session_pipeline_failed">%1$s: %2$s</string>

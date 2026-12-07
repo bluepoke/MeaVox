@@ -64,19 +64,31 @@ JNI_FN(jlong, reportedLatencyFrames)(JNIEnv *, jobject, jlong h) { return engine
 
 JNI_FN(void, destroyHeadless)(JNIEnv *, jobject, jlong h) { delete reinterpret_cast<PlaybackEngine *>(h); }
 
-JNI_FN(void, beginLoad)(JNIEnv *, jobject, jlong h, jint channels, jint sampleRate, jlong estimatedFrames) {
-    engine(h).beginLoad(channels, sampleRate, estimatedFrames);
+JNI_FN(jlong, beginLoad)(JNIEnv *, jobject, jlong h, jint channels, jint sampleRate, jlong estimatedFrames) {
+    return engine(h).beginLoad(channels, sampleRate, estimatedFrames);
 }
 
-JNI_FN(jboolean, appendLoad)(JNIEnv *env, jobject, jlong h, jfloatArray data, jint frames) {
+JNI_FN(jboolean, appendLoad)(JNIEnv *env, jobject, jlong h, jlong load, jfloatArray data, jint frames) {
     bool fits = false;
-    withSamples(env, data, [&](const jfloat *samples) { fits = engine(h).appendLoad(samples, frames); });
+    withSamples(env, data, [&](const jfloat *samples) { fits = engine(h).appendLoad(load, samples, frames); });
     return fits ? JNI_TRUE : JNI_FALSE;
 }
 
-JNI_FN(void, endLoad)(JNIEnv *, jobject, jlong h) { engine(h).endLoad(); }
+JNI_FN(void, endLoad)(JNIEnv *, jobject, jlong h, jlong load) { engine(h).endLoad(load); }
 
-JNI_FN(void, discardLoad)(JNIEnv *, jobject, jlong h) { engine(h).discardLoad(); }
+JNI_FN(void, discardLoad)(JNIEnv *, jobject, jlong h, jlong load) { engine(h).discardLoad(load); }
+
+JNI_FN(jlong, audibleLoad)(JNIEnv *, jobject, jlong h) { return engine(h).audibleLoad(); }
+
+JNI_FN(jlong, beginSwitch)(JNIEnv *, jobject, jlong h, jint channels, jint sampleRate, jlong estimatedFrames, jboolean withGuide) {
+    return engine(h).beginSwitch(channels, sampleRate, estimatedFrames, withGuide == JNI_TRUE);
+}
+
+JNI_FN(jint, finishSwitch)(JNIEnv *, jobject, jlong h, jlong load) { return static_cast<jint>(engine(h).finishSwitch(load)); }
+
+JNI_FN(jboolean, cancelSwitch)(JNIEnv *, jobject, jlong h, jlong load) {
+    return engine(h).cancelSwitch(load) ? JNI_TRUE : JNI_FALSE;
+}
 
 JNI_FN(jboolean, play)(JNIEnv *, jobject, jlong h) { return engine(h).play() ? JNI_TRUE : JNI_FALSE; }
 
@@ -153,15 +165,17 @@ JNI_FN(void, setVocalEffects)(JNIEnv *, jobject, jlong h, jint reverb, jboolean 
     engine(h).setVocalEffects({static_cast<meavox::Reverb>(reverb), compression == JNI_TRUE, highPass == JNI_TRUE}, tailFrames);
 }
 
-JNI_FN(jboolean, beginGuideLoad)(JNIEnv *, jobject, jlong h, jint channels, jint sampleRate) {
-    return engine(h).beginGuideLoad(channels, sampleRate) ? JNI_TRUE : JNI_FALSE;
+JNI_FN(jboolean, beginGuideLoad)(JNIEnv *, jobject, jlong h, jlong load, jint channels, jint sampleRate) {
+    return engine(h).beginGuideLoad(load, channels, sampleRate) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNI_FN(jboolean, appendGuideLoad)(JNIEnv *env, jobject, jlong h, jfloatArray data, jint frames) {
+JNI_FN(jboolean, appendGuideLoad)(JNIEnv *env, jobject, jlong h, jlong load, jfloatArray data, jint frames) {
     bool fits = false;
-    withSamples(env, data, [&](const jfloat *samples) { fits = engine(h).appendGuideLoad(samples, frames); });
+    withSamples(env, data, [&](const jfloat *samples) { fits = engine(h).appendGuideLoad(load, samples, frames); });
     return fits ? JNI_TRUE : JNI_FALSE;
 }
+
+JNI_FN(void, endGuideLoad)(JNIEnv *, jobject, jlong h, jlong load) { engine(h).endGuideLoad(load); }
 
 JNI_FN(void, clearGuide)(JNIEnv *, jobject, jlong h) { engine(h).clearGuide(); }
 

@@ -27,6 +27,20 @@ interface AudioEngine {
     suspend fun load(audio: AudioFile, onProgress: (Float) -> Unit = {}): LoadId
 
     /**
+     * Replaces the loaded Backing Audio by [audio], another of the same Track and so sample-aligned with
+     * it, without interrupting free playback (#60): the loaded one plays on until [audio] is prepared at
+     * the position, then playback changes over to it at the same frame. While paused it changes over
+     * silently; under a recording or a playing Take it waits. Transpose and the Practice Loop run on.
+     * [guideVocal], the Vocal Stem of [audio], takes over with it as its Guide Vocal (see [loadGuideVocal]);
+     * the one before goes. Both belong to the same [LoadId] as before.
+     *
+     * Returns once it has changed over, or false if it can't (nothing loaded, unreadable, another sample
+     * rate, another switch running, replaced by a [load]); the loaded one plays on then. Cancelling it abandons the change, unless
+     * it has already begun: [Playback.loaded] says which Backing Audio is loaded afterwards.
+     */
+    suspend fun switchTo(audio: AudioFile, guideVocal: AudioFile? = null): Boolean
+
+    /**
      * Stops playback, cancels background preparation and releases the audio of [load] — unless a
      * newer [load] call has replaced it, in which case nothing happens.
      */

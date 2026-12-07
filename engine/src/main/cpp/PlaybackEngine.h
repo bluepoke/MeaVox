@@ -18,6 +18,11 @@
 // sample-aligned with the timeline. Plain playback follows setTranspose live; a recording and Take
 // playback keep the Transpose they were started with.
 //
+// Switching the Backing Audio during free playback (#60): the other one is decoded beside the one that plays,
+// which goes on until enough of it is there. Then the callback fades from one to the other at the same
+// timeline frames, before the stretcher, so Transpose and the Practice Loop run on across it. The old one is
+// freed after that.
+//
 // Take playback (Review, the Mix Preview) goes through the true-peak limiter the Offline Render shares
 // (#44), so a Mix at backing 0 dB doesn't clip; below its ceiling it changes nothing.
 //
@@ -32,9 +37,9 @@
 // on its own thread, feeding the microphone's frames itself, so the PCM played can be asserted.
 //
 // Threading: public methods may be called from any non-audio thread; mutating ones are
-// serialised by mControlMutex. The Backing Audio's blocks are freed only while the stream is
-// closed; the Guide Vocal's once the callback has acknowledged it no longer reads them
-// (releaseGuideLocked), so it comes and goes during playback. The Take buffer is changed only while
+// serialised by mControlMutex. Audio the callback may read is freed only while the stream is closed, or
+// once it was taken out of use and a callback has ended since (awaitCallbackLocked): that is how the Guide
+// Vocal and a switched Backing Audio go during playback. The Take buffer is changed only while
 // the transport is idle and the callback has acknowledged it (enterIdleLocked). The app's instance
 // lives as long as the process (it is never destroyed while Oboe's error thread could still call
 // back into it); a headless one, which has no streams, is freed by its owner.
@@ -42,6 +47,7 @@
 
 #include <oboe/Oboe.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -72,14 +78,26 @@ public:
 
     // Starts a new load (stopping playback and releasing the previous song and Take first):
     // decoded PCM at the file's own rate, 1..n channels interleaved. [estimatedFrames] (0 if
-    // unknown) is reported as the duration until the load completes.
-    void beginLoad(int channels, int sampleRate, int64_t estimatedFrames);
-    // Returns false once the reserved capacity is exhausted (the rest is dropped; stop decoding).
-    bool appendLoad(const float *interleaved, int frames);
+    // unknown) is reported as the duration until the load completes. Returns the load's id, never 0.
+    int64_t beginLoad(int channels, int sampleRate, int64_t estimatedFrames);
+    // Returns false once the reserved capacity is exhausted (the rest is dropped) or [load] is gone: stop decoding.
+    bool appendLoad(int64_t load, const float *interleaved, int frames);
     // Marks the load complete; the duration becomes exact.
-    void endLoad();
-    // Abandons a load and frees its memory.
-    void discardLoad();
+    void endLoad(int64_t load);
+    // Stops playback and frees what is loaded, if it is [load]; whatever it is for 0.
+    void discardLoad(int64_t load);
+
+    // --- Switching the Backing Audio (#60) ---
+    enum class SwitchResult : int32_t { Pending = 0, Switched = 1, Gone = 2 };
+    // Starts loading the Backing Audio that replaces the loaded one once enough of it is decoded, without
+    // interrupting playback: sample-aligned with it. [withGuide]: it comes with a Guide Vocal, so it waits
+    // for that too (beginGuideLoad). Never under a recording or a playing Take. Returns its load id, or 0 if
+    // nothing is loaded, the rate differs, or another switch isn't finished or cancelled yet.
+    int64_t beginSwitch(int channels, int sampleRate, int64_t estimatedFrames, bool withGuide);
+    // Call until it isn't Pending: once [load] plays alone, frees the Backing Audio before it.
+    SwitchResult finishSwitch(int64_t load);
+    // Drops [load] if playback hasn't begun to change over to it; returns whether it did.
+    bool cancelSwitch(int64_t load);
 
     // Returns false if nothing is loaded or the output stream could not be started.
     bool play();
@@ -131,22 +149,26 @@ public:
     // Vocal Effects on the held Take while it plays, applied live (none until set). Take playback
     // runs on [tailFrames] past the Take's end, so a reverb rings out.
     void setVocalEffects(VocalEffects effects, int64_t tailFrames);
-    // Starts loading the Guide Vocal: a Vocal Stem at the Backing Audio's rate, added to it before
-    // the stretcher in every transport (never into the recorded Take). Drops one held before, without
-    // interrupting playback. False if the rate doesn't match.
-    bool beginGuideLoad(int channels, int sampleRate);
-    // Returns false once the reserved capacity is exhausted (the rest is dropped; stop decoding).
-    bool appendGuideLoad(const float *interleaved, int frames);
+    // Starts loading the Guide Vocal of the Backing Audio [load]: a Vocal Stem at its rate, added to it
+    // before the stretcher in every transport (never into the recorded Take). Drops one held before,
+    // without interrupting playback. False if the rate doesn't match or [load] is gone.
+    bool beginGuideLoad(int64_t load, int channels, int sampleRate);
+    // Returns false once the reserved capacity is exhausted (the rest is dropped) or [load] is gone: stop decoding.
+    bool appendGuideLoad(int64_t load, const float *interleaved, int frames);
+    // No more of it comes, also if it couldn't be read: a switch doesn't wait for it any longer.
+    void endGuideLoad(int64_t load);
     void clearGuide();
     // Level of the Guide Vocal against the Backing Audio, 0..1; 0 until set.
     void setGuideLevel(float level) { mGuideLevel.store(level); }
-    int64_t guideDecodedFrames() const { return mGuideDecoded.load(); }
+    int64_t guideDecodedFrames();
 
     Transport transport() const { return mTransport.load(); }
     bool isPlaying() const { return mTransport.load() != Transport::Idle; }
     int64_t positionFrames() const { return mPosition.load(); }
-    int64_t durationFrames() const;
-    int64_t decodedFrames() const { return mDecoded.load(); }
+    int64_t durationFrames();
+    int64_t decodedFrames();
+    // The id of the Backing Audio that plays; 0 if none is loaded.
+    int64_t audibleLoad();
     int32_t sampleRate() const { return mSampleRate.load(); }
 
     bool inputEnabled() const { return mInputOpen.load(); }
@@ -171,10 +193,28 @@ private:
     static constexpr int kXRunMeasureCallbacks = 16;  // measure input backlog after an xrun
     static constexpr int kLostInputCallbacks = 50;    // a deficit this old (~200 ms) was lost, not late
 
-    // The decoded blocks as BackingRenderer reads them.
-    class BlockFrames : public StereoFrames {
+    // Decoded audio as interleaved stereo, held in blocks. The pointer table is reserved up front, so
+    // appending never reallocates it while the callback reads; what is below decoded() is immutable.
+    class DecodedFrames : public StereoFrames {
     public:
-        explicit BlockFrames(const std::vector<float *> &blocks) : mBlocks(blocks) {}
+        DecodedFrames() = default;
+        ~DecodedFrames() override { clear(); }
+        DecodedFrames(const DecodedFrames &) = delete;
+        DecodedFrames &operator=(const DecodedFrames &) = delete;
+
+        // Expects up to [blocks] blocks of audio with [channels].
+        void begin(int channels, size_t blocks);
+        // Returns false once the capacity is exhausted, or if no more is expected.
+        bool append(const float *interleaved, int frames);
+        void end();
+        // The callback sees nothing decoded from its next run on; clear() after that frees it.
+        void hide();
+        void clear();
+
+        // For the callback: complete() first, and the decoded() read after it is final if that was set.
+        bool complete() const { return mComplete.load(std::memory_order_acquire); }
+        int64_t decoded() const { return mDecoded.load(std::memory_order_acquire); }
+        size_t capacity() const { return mBlocks.capacity(); }
         const float *at(int64_t frame, int64_t &contiguous) const override {
             const int64_t inBlock = frame % kBlockFrames;
             contiguous = kBlockFrames - inBlock;
@@ -182,8 +222,34 @@ private:
         }
 
     private:
-        const std::vector<float *> &mBlocks;
+        std::vector<float *> mBlocks;
+        int mChannels = 0;  // > 0 while more is expected
+        std::atomic<int64_t> mDecoded{0};
+        std::atomic<bool> mComplete{false};
     };
+
+    // One Backing Audio with the Guide Vocal that belongs to it.
+    struct Loaded {
+        int64_t id = 0;
+        int64_t estimated = 0;   // frames, until the audio is complete
+        bool withGuide = false;  // a switch to it waits for the Guide Vocal too
+        DecodedFrames audio;
+        DecodedFrames guide;
+
+        int64_t durationFrames() const {
+            return audio.complete() ? audio.decoded() : std::max(audio.decoded(), estimated);
+        }
+        // Whether everything up to timeline frame [frame] is decoded, or all there is.
+        bool readyUpTo(int64_t frame) const {
+            return (audio.complete() || audio.decoded() >= frame) &&
+                   (!withGuide || guide.complete() || guide.decoded() >= frame);
+        }
+    };
+
+    // A switch of the Backing Audio from mCurrent to mNext. The control thread moves it None → Pending and
+    // back (cancelled), the callback Pending → Fading → Done (or straight to Done while nothing is heard), and
+    // the control thread Done → None, with mNext as the new mCurrent.
+    enum class SwitchState : int32_t { None, Pending, Fading, Done };
 
     // Free playback within the Practice Loop, as BackingRenderer reads it (#18): from B on, the frames
     // from A again, so the stretcher's read-ahead wraps with it. The last frames before B fade over to
@@ -212,8 +278,10 @@ private:
     // before the stretcher, so the Guide Vocal is transposed with it. Callback only, after prepare().
     class GuidedFrames : public StereoFrames {
     public:
-        GuidedFrames(const StereoFrames &backing, const StereoFrames &guide);
-        void prepare(int64_t guideDecoded, float level) {
+        GuidedFrames();
+        void prepare(const StereoFrames &backing, const StereoFrames &guide, int64_t guideDecoded, float level) {
+            mBacking = &backing;
+            mGuide = &guide;
             mGuideDecoded = guideDecoded;
             mLevel = level;
         }
@@ -221,19 +289,65 @@ private:
 
     private:
         static constexpr int64_t kScratchFrames = 4096;
-        const StereoFrames &mBacking;
-        const StereoFrames &mGuide;
+        const StereoFrames *mBacking = nullptr;
+        const StereoFrames *mGuide = nullptr;
         int64_t mGuideDecoded = 0;
         float mLevel = 0.0f;
         mutable std::vector<float> mScratch;  // one sum at a time: BackingRenderer copies before its next at()
     };
 
+    // The section of the timeline free playback repeats, in frames; none if [end] is 0.
+    struct Loop {
+        int64_t start = 0;
+        int64_t end = 0;
+        int64_t fade = 0;
+    };
+
+    // One Backing Audio as the callback plays it: with its Guide Vocal and the Practice Loop. Callback only.
+    class LoadedSource {
+    public:
+        const StereoFrames &prepare(const Loaded &load, float guideLevel, const Loop &loop);
+
+    private:
+        GuidedFrames mGuided;
+        LoopedFrames mLooped;
+    };
+
+    // The changeover of a switch, as BackingRenderer reads it (#60): the old Backing Audio until
+    // [fadeFrom], then fading over to the new one. Callback only, after prepare().
+    class SwitchedFrames : public StereoFrames {
+    public:
+        SwitchedFrames();
+        void prepare(const StereoFrames &before, const StereoFrames &after, int64_t beforeReadable, int64_t fadeFrom, int64_t fade) {
+            mBefore = &before;
+            mAfter = &after;
+            mBeforeReadable = beforeReadable;
+            mFadeFrom = fadeFrom;
+            mFade = fade;
+        }
+        const float *at(int64_t frame, int64_t &contiguous) const override;
+
+    private:
+        static constexpr int64_t kScratchFrames = 4096;
+        const StereoFrames *mBefore = nullptr;
+        const StereoFrames *mAfter = nullptr;
+        int64_t mBeforeReadable = 0;
+        int64_t mFadeFrom = 0;
+        int64_t mFade = 0;
+        mutable std::vector<float> mScratch;  // one fade at a time, like GuidedFrames
+    };
+
     bool startStreamLocked();
     bool openSessionStreamsLocked();
     void closeStreamLocked();
-    void freeBlocksLocked();
-    void freeGuideLocked();
-    void releaseGuideLocked();
+    void awaitCallbackLocked();
+    Loaded *audibleLocked() const;
+    Loaded *findLocked(int64_t load) const;
+    Loaded *newLoadedLocked(int channels, int64_t estimatedFrames);
+    void freeLoadedLocked();
+    bool cancelPendingSwitchLocked();
+    void completeSwitchLocked();
+    void releaseGuideLocked(Loaded &load);
     bool practiceLoop(int64_t &start, int64_t &end) const;
     void applyPracticeLoopLocked();
     void enterIdleLocked();
@@ -246,20 +360,28 @@ private:
     int readDeviceInput(int numFrames, int32_t capacity);
     void monitorInput(float *out, int numFrames, int numIn);
     void trackXRuns();
+    void runCallback(float *out, int32_t numFrames);
+    SwitchState advanceSwitch(Transport transport, int64_t start, int32_t numFrames, bool seeked, int transpose, int64_t loopEnd);
+    int64_t switchFadeFrames() const;
 
     const bool mHeadless = false;
     std::mutex mControlMutex;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::shared_ptr<oboe::AudioStream> mInput;
 
-    // Interleaved stereo blocks. The pointer table is reserved up front, so appending never
-    // reallocates it while the callback reads; entries below mDecoded are immutable.
-    std::vector<float *> mBlocks;
-    int32_t mLoadChannels = 0;  // > 0 while a load is in progress
+    // Owned by the control thread, read by the callback. What plays is mNext once a switch is Fading or
+    // Done, mCurrent otherwise (audibleLocked).
+    std::atomic<Loaded *> mCurrent{nullptr};
+    std::atomic<Loaded *> mNext{nullptr};
+    std::atomic<SwitchState> mSwitch{SwitchState::None};
+    int64_t mLastLoad = 0;
+    std::atomic<int64_t> mCallbacks{0};  // callbacks ended so far (awaitCallbackLocked)
+    // Callback only: the frames played since the changeover began, and its sources.
+    int64_t mSwitchPlayed = 0;
+    LoadedSource mSource;
+    LoadedSource mFadingSource;
+    SwitchedFrames mSwitched;
 
-    std::atomic<int64_t> mDecoded{0};
-    std::atomic<int64_t> mEstimated{0};
-    std::atomic<bool> mComplete{false};
     std::atomic<int32_t> mSampleRate{0};
     std::atomic<Transport> mTransport{Transport::Idle};
     std::atomic<bool> mIdleAck{false};
@@ -270,7 +392,6 @@ private:
     // configureStretchLocked() while the stream is closed.
     std::atomic<int32_t> mPlayTranspose{0};       // plain playback, follows setTranspose()
     std::atomic<int32_t> mTransportTranspose{0};  // recording and Take playback, fixed at their start
-    BlockFrames mBlockFrames{mBlocks};
     BackingRenderer mBacking;
 
     // Practice Loop as set, in ms (none if the end isn't after the start), and as the callback reads
@@ -278,7 +399,6 @@ private:
     int64_t mLoopStartMs = 0;
     int64_t mLoopEndMs = 0;
     std::atomic<int64_t> mLoop{0};
-    LoopedFrames mLooped;
 
     // Session mode.
     bool mSession = false;
@@ -319,15 +439,7 @@ private:
     TruePeakLimiter mLimiter;
     std::atomic<int32_t> mEffectsBits{0};
     std::atomic<int64_t> mTakeTail{0};
-    // Guide Vocal blocks, like mBlocks; read by the callback below mGuideDecoded. The callback sets
-    // mGuideAck once it sees none decoded, so releaseGuideLocked() knows the blocks are no longer read.
-    std::vector<float *> mGuideBlocks;
-    std::atomic<int64_t> mGuideDecoded{0};
-    std::atomic<bool> mGuideAck{false};
-    int32_t mGuideChannels = 0;  // > 0 while a Guide Vocal load is in progress
     std::atomic<float> mGuideLevel{0.0f};
-    BlockFrames mGuideBlockFrames{mGuideBlocks};
-    GuidedFrames mGuided{mBlockFrames, mGuideBlockFrames};
 
     // Xrun correction while recording (audio thread, ADR 13): an output underrun delays the
     // output without delaying the microphone, so the input backlog grows by the frames lost.

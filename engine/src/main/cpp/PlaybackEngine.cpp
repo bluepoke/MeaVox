@@ -23,6 +23,7 @@ constexpr int64_t kTakeHeadroomSeconds = 5;          // recording may outlast an
 constexpr int kFlacBitsPerSample = 24;
 constexpr int kFlacChunkFrames = 4096;
 constexpr int64_t kLoopFadeDivisor = 100;  // the fade before B: 10 ms
+constexpr int64_t kSwitchFadeDivisor = 50;  // changing over to another Backing Audio: 20 ms
 // What BackingRenderer may read of a Practice Loop: it never ends.
 constexpr int64_t kLoopedReadable = INT64_MAX / 4;
 }  // namespace
@@ -30,32 +31,91 @@ constexpr int64_t kLoopedReadable = INT64_MAX / 4;
 PlaybackEngine::~PlaybackEngine() {
     std::lock_guard<std::mutex> lock(mControlMutex);
     closeStreamLocked();
-    freeBlocksLocked();
+    freeLoadedLocked();
 }
 
-void PlaybackEngine::freeBlocksLocked() {
+// Returns once no callback runs that began before the call, so it has seen what was changed before.
+void PlaybackEngine::awaitCallbackLocked() {
+    if (!mStream) return;  // no callback can be running
+    const int64_t ended = mCallbacks.load();
+    for (int i = 0; i < 100 && mCallbacks.load() == ended; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (mCallbacks.load() == ended) LOGW("no audio callback ended within 200 ms");
+}
+
+void PlaybackEngine::DecodedFrames::begin(int channels, size_t blocks) {
+    mBlocks.reserve(blocks);
+    mChannels = std::max(1, channels);
+    mComplete.store(false);
+}
+
+bool PlaybackEngine::DecodedFrames::append(const float *interleaved, int frames) {
+    const int ch = mChannels;
+    if (ch <= 0 || frames <= 0) return ch > 0;
+    int64_t decoded = mDecoded.load();
+    bool fits = true;
+    for (int i = 0; i < frames; ++i) {
+        const int64_t block = decoded / kBlockFrames;
+        if (block >= static_cast<int64_t>(mBlocks.size())) {
+            if (mBlocks.size() == mBlocks.capacity()) {
+                LOGW("audio longer than reserved; truncated at %lld frames", static_cast<long long>(decoded));
+                fits = false;
+                break;
+            }
+            mBlocks.push_back(new float[kBlockFrames * 2]);  // within capacity: no reallocation
+        }
+        float *dst = mBlocks[static_cast<size_t>(block)] + (decoded % kBlockFrames) * 2;
+        const float l = interleaved[i * ch];
+        dst[0] = l;
+        dst[1] = ch > 1 ? interleaved[i * ch + 1] : l;  // mono -> both; >2 -> first two
+        ++decoded;
+    }
+    mDecoded.store(decoded, std::memory_order_release);  // publish after the samples are written
+    return fits;
+}
+
+void PlaybackEngine::DecodedFrames::end() {
+    mChannels = 0;
+    mComplete.store(true, std::memory_order_release);  // after the last mDecoded publication
+}
+
+void PlaybackEngine::DecodedFrames::hide() {
+    mChannels = 0;
+    mDecoded.store(0);
+}
+
+void PlaybackEngine::DecodedFrames::clear() {
+    hide();
     for (float *block : mBlocks) delete[] block;
     std::vector<float *>().swap(mBlocks);
-    mDecoded.store(0);
-    freeGuideLocked();  // it belongs to the Backing Audio
 }
 
-// Only while the callback doesn't read the Guide Vocal: the stream is closed, or after releaseGuideLocked().
-void PlaybackEngine::freeGuideLocked() {
-    mGuideDecoded.store(0);
-    for (float *block : mGuideBlocks) delete[] block;
-    std::vector<float *>().swap(mGuideBlocks);
+// What is heard, or would be.
+PlaybackEngine::Loaded *PlaybackEngine::audibleLocked() const {
+    const SwitchState state = mSwitch.load();
+    return state == SwitchState::Fading || state == SwitchState::Done ? mNext.load() : mCurrent.load();
+}
+
+PlaybackEngine::Loaded *PlaybackEngine::findLocked(int64_t load) const {
+    for (Loaded *loaded : {mCurrent.load(), mNext.load()}) {
+        if (loaded && loaded->id == load) return loaded;
+    }
+    return nullptr;
+}
+
+// Only while no callback can run (the stream is closed).
+void PlaybackEngine::freeLoadedLocked() {
+    mSwitch.store(SwitchState::None);
+    delete mNext.exchange(nullptr);
+    delete mCurrent.exchange(nullptr);
 }
 
 // Stops the callback reading the Guide Vocal, then frees it, without interrupting playback.
-void PlaybackEngine::releaseGuideLocked() {
-    mGuideAck.store(false);
-    mGuideDecoded.store(0, std::memory_order_release);
-    for (int i = 0; mStream && i < 100 && !mGuideAck.load(std::memory_order_acquire); ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-    if (mStream && !mGuideAck.load()) LOGW("audio thread did not let go of the Guide Vocal within 200 ms");
-    freeGuideLocked();
+void PlaybackEngine::releaseGuideLocked(Loaded &load) {
+    load.guide.hide();
+    awaitCallbackLocked();
+    load.guide.clear();
 }
 
 PlaybackEngine::LoopedFrames::LoopedFrames() : mScratch(static_cast<size_t>(kScratchFrames) * 2) {}
@@ -98,17 +158,54 @@ const float *PlaybackEngine::LoopedFrames::at(int64_t frame, int64_t &contiguous
     return mScratch.data();
 }
 
-PlaybackEngine::GuidedFrames::GuidedFrames(const StereoFrames &backing, const StereoFrames &guide)
-    : mBacking(backing), mGuide(guide), mScratch(static_cast<size_t>(kScratchFrames) * 2) {}
+PlaybackEngine::GuidedFrames::GuidedFrames() : mScratch(static_cast<size_t>(kScratchFrames) * 2) {}
 
 const float *PlaybackEngine::GuidedFrames::at(int64_t frame, int64_t &contiguous) const {
-    const float *backing = mBacking.at(frame, contiguous);
+    const float *backing = mBacking->at(frame, contiguous);
     // Past what is decoded of the Guide Vocal, the Backing Audio plays alone.
     if (mLevel <= 0.0f || frame >= mGuideDecoded) return backing;
     int64_t guideContiguous = 0;
-    const float *guide = mGuide.at(frame, guideContiguous);
+    const float *guide = mGuide->at(frame, guideContiguous);
     const int64_t n = std::min({contiguous, guideContiguous, mGuideDecoded - frame, kScratchFrames});
     for (int64_t i = 0; i < n * 2; ++i) mScratch[static_cast<size_t>(i)] = backing[i] + guide[i] * mLevel;
+    contiguous = n;
+    return mScratch.data();
+}
+
+const StereoFrames &PlaybackEngine::LoadedSource::prepare(const Loaded &load, float guideLevel, const Loop &loop) {
+    const StereoFrames *source = &load.audio;
+    // The Guide Vocal joins the Backing Audio before the stretcher (#16, #18); the microphone never hears it.
+    const int64_t guideDecoded = load.guide.decoded();
+    if (guideDecoded > 0 && guideLevel > 0.0f) {
+        mGuided.prepare(load.audio, load.guide, guideDecoded, guideLevel);
+        source = &mGuided;
+    }
+    if (loop.end > 0) {
+        mLooped.prepare(*source, loop.start, loop.end, loop.fade);
+        source = &mLooped;
+    }
+    return *source;
+}
+
+PlaybackEngine::SwitchedFrames::SwitchedFrames() : mScratch(static_cast<size_t>(kScratchFrames) * 2) {}
+
+const float *PlaybackEngine::SwitchedFrames::at(int64_t frame, int64_t &contiguous) const {
+    const int64_t faded = frame - mFadeFrom;
+    if (faded >= mFade || frame >= mBeforeReadable) return mAfter->at(frame, contiguous);
+    const float *before = mBefore->at(frame, contiguous);
+    contiguous = std::min(contiguous, mBeforeReadable - frame);
+    if (faded < 0) {
+        contiguous = std::min(contiguous, -faded);
+        return before;
+    }
+    int64_t afterContiguous = 0;
+    const float *after = mAfter->at(frame, afterContiguous);
+    const int64_t n = std::min({contiguous, afterContiguous, mFade - faded, kScratchFrames});
+    for (int64_t i = 0; i < n; ++i) {
+        // Linear: the two have most of their sound in common.
+        const float w = static_cast<float>(faded + i + 1) / static_cast<float>(mFade);
+        for (int64_t k = i * 2; k < i * 2 + 2; ++k) mScratch[static_cast<size_t>(k)] = before[k] * (1.0f - w) + after[k] * w;
+    }
     contiguous = n;
     return mScratch.data();
 }
@@ -117,72 +214,187 @@ const float *PlaybackEngine::GuidedFrames::at(int64_t frame, int64_t &contiguous
 // Loading
 // ---------------------------------------------------------------------------------------------
 
-void PlaybackEngine::beginLoad(int channels, int sampleRate, int64_t estimatedFrames) {
+PlaybackEngine::Loaded *PlaybackEngine::newLoadedLocked(int channels, int64_t estimatedFrames) {
+    auto *load = new Loaded;
+    load->id = ++mLastLoad;
+    load->estimated = std::max<int64_t>(estimatedFrames, 0);
+    // Generous table so appends never reallocate it (duration estimates of e.g. VBR MP3 can be off).
+    const int64_t blocks = estimatedFrames > 0 ? estimatedFrames * 5 / 4 / kBlockFrames + 16 : kMaxBlocksWithoutEstimate;
+    load->audio.begin(channels, static_cast<size_t>(blocks));
+    return load;
+}
+
+int64_t PlaybackEngine::beginLoad(int channels, int sampleRate, int64_t estimatedFrames) {
     std::lock_guard<std::mutex> lock(mControlMutex);
     closeStreamLocked();  // the callback is guaranteed not to run past this point
-    freeBlocksLocked();   // release the previous song before decoding the next
+    freeLoadedLocked();   // release the previous song before decoding the next
     std::vector<float>().swap(mTake);
     mTakeFrames.store(0);
     mTransport.store(Transport::Idle);
     mPosition.store(0);
     mSeekRequest.store(-1);
-    mComplete.store(false);
-    mEstimated.store(std::max<int64_t>(estimatedFrames, 0));
-    // Generous table so appends never reallocate it (duration estimates of e.g. VBR MP3 can be off).
-    const int64_t maxBlocks = estimatedFrames > 0 ? estimatedFrames * 5 / 4 / kBlockFrames + 16 : kMaxBlocksWithoutEstimate;
-    mBlocks.reserve(static_cast<size_t>(maxBlocks));
-    mLoadChannels = std::max(1, channels);
+    Loaded *load = newLoadedLocked(channels, estimatedFrames);
+    mCurrent.store(load);
     mSampleRate.store(sampleRate);
     applyPracticeLoopLocked();  // at this file's rate
     configureStretchLocked(sampleRate);
     // A Session keeps its streams running, now at the new file's rate.
     if (mSession) openSessionStreamsLocked();
+    return load->id;
 }
 
-bool PlaybackEngine::appendLoad(const float *interleaved, int frames) {
+bool PlaybackEngine::appendLoad(int64_t load, const float *interleaved, int frames) {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    const int ch = mLoadChannels;
-    if (ch <= 0 || frames <= 0) return ch > 0;
-    int64_t decoded = mDecoded.load();
-    bool fits = true;
-    for (int i = 0; i < frames; ++i) {
-        const int64_t block = decoded / kBlockFrames;
-        if (block >= static_cast<int64_t>(mBlocks.size())) {
-            if (mBlocks.size() == mBlocks.capacity()) {
-                LOGW("audio longer than reserved; truncated at %lld frames", static_cast<long long>(decoded));
-                fits = false;
-                break;
-            }
-            mBlocks.push_back(new float[kBlockFrames * 2]);  // within capacity: no reallocation
-        }
-        float *dst = mBlocks[static_cast<size_t>(block)] + (decoded % kBlockFrames) * 2;
-        const float l = interleaved[i * ch];
-        dst[0] = l;
-        dst[1] = ch > 1 ? interleaved[i * ch + 1] : l;  // mono -> both; >2 -> first two
-        ++decoded;
-    }
-    mDecoded.store(decoded, std::memory_order_release);  // publish after the samples are written
-    return fits;
+    Loaded *loaded = findLocked(load);
+    return loaded && loaded->audio.append(interleaved, frames);
 }
 
-void PlaybackEngine::endLoad() {
+void PlaybackEngine::endLoad(int64_t load) {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    mLoadChannels = 0;
-    mComplete.store(true, std::memory_order_release);  // after the last mDecoded publication
-    LOGI("loaded %lld frames at %d Hz", static_cast<long long>(mDecoded.load()), mSampleRate.load());
+    Loaded *loaded = findLocked(load);
+    if (!loaded) return;
+    loaded->audio.end();
+    LOGI("loaded %lld frames at %d Hz", static_cast<long long>(loaded->audio.decoded()), mSampleRate.load());
 }
 
-void PlaybackEngine::discardLoad() {
+void PlaybackEngine::discardLoad(int64_t load) {
     std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *current = mCurrent.load();
+    if (load != 0 && (!current || current->id != load)) return;
     closeStreamLocked();
-    freeBlocksLocked();
+    freeLoadedLocked();
     std::vector<float>().swap(mTake);
     mTakeFrames.store(0);
     mTransport.store(Transport::Idle);
     mPosition.store(0);
-    mLoadChannels = 0;
-    mComplete.store(false);
-    mEstimated.store(0);
+}
+
+int64_t PlaybackEngine::durationFrames() {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *load = audibleLocked();
+    return load ? load->durationFrames() : 0;
+}
+
+int64_t PlaybackEngine::decodedFrames() {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *load = audibleLocked();
+    return load ? load->audio.decoded() : 0;
+}
+
+int64_t PlaybackEngine::guideDecodedFrames() {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *load = audibleLocked();
+    return load ? load->guide.decoded() : 0;
+}
+
+int64_t PlaybackEngine::audibleLoad() {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *load = audibleLocked();
+    return load ? load->id : 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Switching the Backing Audio (#60)
+// ---------------------------------------------------------------------------------------------
+
+int64_t PlaybackEngine::beginSwitch(int channels, int sampleRate, int64_t estimatedFrames, bool withGuide) {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    if (mSwitch.load() != SwitchState::None || !mCurrent.load()) return 0;
+    if (sampleRate != mSampleRate.load()) {
+        LOGW("can't switch to Backing Audio at %d Hz from %d Hz", sampleRate, mSampleRate.load());
+        return 0;
+    }
+    Loaded *next = newLoadedLocked(channels, estimatedFrames);
+    next->withGuide = withGuide;
+    mNext.store(next);
+    mSwitch.store(SwitchState::Pending);
+    return next->id;
+}
+
+bool PlaybackEngine::cancelPendingSwitchLocked() {
+    SwitchState expected = SwitchState::Pending;
+    if (!mSwitch.compare_exchange_strong(expected, SwitchState::None)) return false;
+    awaitCallbackLocked();  // it may have been looking at how far it is
+    delete mNext.exchange(nullptr);
+    return true;
+}
+
+// The callback plays mNext alone: makes it the current one and frees the one before.
+void PlaybackEngine::completeSwitchLocked() {
+    Loaded *before = mCurrent.exchange(mNext.load());
+    mSwitch.store(SwitchState::None);
+    awaitCallbackLocked();
+    mNext.store(nullptr);
+    delete before;
+}
+
+PlaybackEngine::SwitchResult PlaybackEngine::finishSwitch(int64_t load) {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *next = mNext.load();
+    if (!next || next->id != load) {
+        const Loaded *current = mCurrent.load();
+        return current && current->id == load ? SwitchResult::Switched : SwitchResult::Gone;
+    }
+    // Without a stream (it couldn't be opened), no callback changes over.
+    if (!mHeadless && !mStream && mSwitch.load() != SwitchState::Done) {
+        if (mSwitch.load() == SwitchState::Pending && !next->readyUpTo(mPosition.load() + mSampleRate.load())) return SwitchResult::Pending;
+        mSwitch.store(SwitchState::Done);
+    }
+    if (mSwitch.load() != SwitchState::Done) return SwitchResult::Pending;
+    completeSwitchLocked();
+    return SwitchResult::Switched;
+}
+
+bool PlaybackEngine::cancelSwitch(int64_t load) {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    const Loaded *next = mNext.load();
+    return next && next->id == load && cancelPendingSwitchLocked();
+}
+
+int64_t PlaybackEngine::switchFadeFrames() const {
+    return std::max<int64_t>(mSampleRate.load(std::memory_order_relaxed) / kSwitchFadeDivisor, 1);
+}
+
+// Callback: moves a switch on before [numFrames] from [start] are played, and returns where it is for them.
+// [loopEnd] is B of the Practice Loop if playback is before it, 0 otherwise.
+PlaybackEngine::SwitchState PlaybackEngine::advanceSwitch(Transport transport, int64_t start, int32_t numFrames, bool seeked,
+                                                     int transpose, int64_t loopEnd) {
+    SwitchState state = mSwitch.load();
+    if (state == SwitchState::Fading) {
+        // After a jump or a stop there is nothing left to fade from.
+        if (!seeked && transport == Transport::Playing) return state;
+        mSwitch.store(SwitchState::Done);
+        return SwitchState::Done;
+    }
+    // A Take is recorded and played over one Backing Audio (ADR 20).
+    if (state != SwitchState::Pending || (transport != Transport::Playing && transport != Transport::Idle)) return state;
+    const Loaded &next = *mNext.load();
+    // The stretcher has read up to its lead ahead of the position: the fade starts there.
+    const int64_t lead = mBacking.lead();
+    const int64_t fadeEnd = start + lead + switchFadeFrames();
+    // With a second in hand, so the decoder stays ahead, and the whole Practice Loop.
+    const int64_t wanted = std::max(fadeEnd + mSampleRate.load(std::memory_order_relaxed), loopEnd);
+    if (!next.readyUpTo(wanted)) return state;
+    SwitchState to = SwitchState::Done;
+    if (transport == Transport::Playing) {
+        const auto holdsFade = [&](const Loaded &load) {
+            const int64_t decoded = load.audio.decoded();
+            return decoded >= fadeEnd || (loopEnd > 0 && loopEnd <= decoded);
+        };
+        const Loaded &current = *mCurrent.load();
+        // Playback waits, silent, for the old one to be decoded.
+        const bool starved = !current.audio.complete() &&
+                             current.audio.decoded() < start + numFrames + (transpose != 0 ? lead : 0);
+        if (holdsFade(current) && holdsFade(next)) {
+            to = SwitchState::Fading;
+        } else if (!starved) {
+            return state;  // e.g. the last moments of the song: it changes over once they have played
+        }
+    }
+    // The control thread may have cancelled it meanwhile.
+    if (!mSwitch.compare_exchange_strong(state, to)) return state;
+    mSwitchPlayed = 0;
+    return to;
 }
 
 // Only while no callback can run (the stream is closed).
@@ -191,11 +403,6 @@ void PlaybackEngine::configureStretchLocked(int32_t sampleRate) {
     mLimiter.configure(sampleRate);
     const int32_t lead = mBacking.configure(sampleRate);
     LOGI("Transpose: stretcher at %d Hz, read-ahead %d frames", sampleRate, lead);
-}
-
-int64_t PlaybackEngine::durationFrames() const {
-    const int64_t decoded = mDecoded.load();
-    return mComplete.load() ? decoded : std::max(decoded, mEstimated.load());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -214,8 +421,9 @@ void PlaybackEngine::enterIdleLocked() {
 
 // [transpose] is used by recording and Take playback; plain playback follows mPlayTranspose.
 bool PlaybackEngine::startTransportLocked(int64_t fromFrame, Transport transport, int transpose) {
-    if (mDecoded.load() <= 0) return false;
-    const int64_t clamped = std::clamp<int64_t>(fromFrame, 0, std::max<int64_t>(durationFrames(), 0));
+    const Loaded *load = audibleLocked();
+    if (!load || load->audio.decoded() <= 0) return false;
+    const int64_t clamped = std::clamp<int64_t>(fromFrame, 0, load->durationFrames());
     mPosition.store(clamped);
     mSeekRequest.store(clamped);
     mTransportTranspose.store(std::clamp(transpose, -kMaxTranspose, kMaxTranspose));
@@ -228,7 +436,8 @@ bool PlaybackEngine::play() {
     std::lock_guard<std::mutex> lock(mControlMutex);
     enterIdleLocked();
     int64_t from = mPosition.load();
-    if (mComplete.load() && from >= mDecoded.load()) from = 0;  // replay from the start after the end
+    const Loaded *load = audibleLocked();
+    if (load && load->audio.complete() && from >= load->audio.decoded()) from = 0;  // replay from the start after the end
     return startTransportLocked(from, Transport::Playing, 0);
 }
 
@@ -271,7 +480,7 @@ bool PlaybackEngine::practiceLoop(int64_t &start, int64_t &end) const {
 }
 
 void PlaybackEngine::seekTo(int64_t frame) {
-    const int64_t clamped = std::clamp<int64_t>(frame, 0, std::max<int64_t>(durationFrames(), 0));
+    const int64_t clamped = std::clamp<int64_t>(frame, 0, durationFrames());
     // Position first: a callback that consumes the request then stores a later position.
     mPosition.store(clamped);
     mSeekRequest.store(clamped);
@@ -513,10 +722,12 @@ int64_t PlaybackEngine::reportedLatencyFramesLocked() {
 
 bool PlaybackEngine::startRecording(int64_t fromFrame, int transpose) {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    if (!mSession || !hasInputLocked() || (!mHeadless && !mStream) || mDecoded.load() <= 0) return false;
+    if (!mSession || !hasInputLocked() || (!mHeadless && !mStream)) return false;
     enterIdleLocked();
-    const int64_t from = std::clamp<int64_t>(fromFrame, 0, std::max<int64_t>(durationFrames(), 0));
-    const int64_t remaining = std::max<int64_t>(durationFrames() - from, 0);
+    const Loaded *load = audibleLocked();
+    if (!load || load->audio.decoded() <= 0) return false;
+    const int64_t from = std::clamp<int64_t>(fromFrame, 0, load->durationFrames());
+    const int64_t remaining = std::max<int64_t>(load->durationFrames() - from, 0);
     mTake.assign(static_cast<size_t>(remaining + kTakeHeadroomSeconds * mSampleRate.load()), 0.0f);
     mTakeFrames.store(0);
     mTakeStart = from;
@@ -623,47 +834,33 @@ void PlaybackEngine::setVocalEffects(VocalEffects effects, int64_t tailFrames) {
     mEffectsBits.store(bits);
 }
 
-bool PlaybackEngine::beginGuideLoad(int channels, int sampleRate) {
+bool PlaybackEngine::beginGuideLoad(int64_t load, int channels, int sampleRate) {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    releaseGuideLocked();
+    Loaded *loaded = findLocked(load);
+    if (!loaded) return false;
+    releaseGuideLocked(*loaded);
     if (sampleRate != mSampleRate.load()) {
         LOGW("Guide Vocal at %d Hz does not match the Backing Audio at %d Hz", sampleRate, mSampleRate.load());
         return false;
     }
-    // As long as the Backing Audio may be, so appends never reallocate the table the callback reads.
-    mGuideBlocks.reserve(std::max(mBlocks.capacity(), mBlocks.size()));
-    mGuideChannels = std::max(1, channels);
+    loaded->guide.begin(channels, loaded->audio.capacity());  // as long as the Backing Audio may be
     return true;
 }
 
-bool PlaybackEngine::appendGuideLoad(const float *interleaved, int frames) {
+bool PlaybackEngine::appendGuideLoad(int64_t load, const float *interleaved, int frames) {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    const int ch = mGuideChannels;
-    if (ch <= 0 || frames <= 0) return ch > 0;
-    int64_t decoded = mGuideDecoded.load();
-    for (int i = 0; i < frames; ++i) {
-        const int64_t block = decoded / kBlockFrames;
-        if (block >= static_cast<int64_t>(mGuideBlocks.size())) {
-            if (mGuideBlocks.size() == mGuideBlocks.capacity()) {
-                mGuideDecoded.store(decoded, std::memory_order_release);
-                return false;
-            }
-            mGuideBlocks.push_back(new float[kBlockFrames * 2]);
-        }
-        float *dst = mGuideBlocks[static_cast<size_t>(block)] + (decoded % kBlockFrames) * 2;
-        const float l = interleaved[i * ch];
-        dst[0] = l;
-        dst[1] = ch > 1 ? interleaved[i * ch + 1] : l;
-        ++decoded;
-    }
-    mGuideDecoded.store(decoded, std::memory_order_release);  // publish after the samples are written
-    return true;
+    Loaded *loaded = findLocked(load);
+    return loaded && loaded->guide.append(interleaved, frames);
+}
+
+void PlaybackEngine::endGuideLoad(int64_t load) {
+    std::lock_guard<std::mutex> lock(mControlMutex);
+    if (Loaded *loaded = findLocked(load)) loaded->guide.end();
 }
 
 void PlaybackEngine::clearGuide() {
     std::lock_guard<std::mutex> lock(mControlMutex);
-    mGuideChannels = 0;
-    releaseGuideLocked();
+    if (Loaded *load = audibleLocked()) releaseGuideLocked(*load);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -773,25 +970,25 @@ void PlaybackEngine::renderHeadless(float *out, int32_t frames, const float *in,
 }
 
 oboe::DataCallbackResult PlaybackEngine::onAudioReady(oboe::AudioStream *, void *audioData, int32_t numFrames) {
-    auto *out = static_cast<float *>(audioData);
-    // Completion first: if it is set, the decoded count read after it is final (see endLoad()).
-    const bool complete = mComplete.load(std::memory_order_acquire);
-    const int64_t decoded = mDecoded.load(std::memory_order_acquire);
+    runCallback(static_cast<float *>(audioData), numFrames);
+    mCallbacks.fetch_add(1);
+    return oboe::DataCallbackResult::Continue;
+}
+
+void PlaybackEngine::runCallback(float *out, int32_t numFrames) {
     const Transport transport = mTransport.load(std::memory_order_acquire);
-    // Seeing no Guide Vocal, this callback won't read its blocks: releaseGuideLocked() may free them.
-    const int64_t guideDecoded = mGuideDecoded.load(std::memory_order_acquire);
-    if (guideDecoded == 0) mGuideAck.store(true, std::memory_order_release);
     // While recording, also catch up on input that arrived late in earlier callbacks.
     const int64_t want = numFrames + (transport == Transport::Recording ? mTakeDeficit : 0);
     const int numIn = readInput(static_cast<int>(std::min<int64_t>(want, INT32_MAX)));
     std::fill(out, out + static_cast<size_t>(numFrames) * 2, 0.0f);
 
     if (transport == Transport::Idle) {
+        advanceSwitch(transport, mPosition.load(std::memory_order_relaxed), numFrames, false, 0, 0);
         // Heard while paused too, to set its level.
         monitorInput(out, numFrames, numIn);
         clipOutput(out, numFrames);
         mIdleAck.store(true, std::memory_order_release);
-        return oboe::DataCallbackResult::Continue;
+        return;
     }
 
     const int64_t seek = mSeekRequest.exchange(-1);
@@ -799,26 +996,39 @@ oboe::DataCallbackResult PlaybackEngine::onAudioReady(oboe::AudioStream *, void 
     // Plain playback follows the Transpose control live; a Take keeps the one it started with.
     const int transpose = transport == Transport::Playing ? mPlayTranspose.load(std::memory_order_relaxed)
                                                           : mTransportTranspose.load(std::memory_order_relaxed);
-    // The Guide Vocal joins the Backing Audio before the stretcher (#16, #18); the microphone never hears it.
-    const float guideLevel = mGuideLevel.load(std::memory_order_relaxed);
-    const bool guided = guideDecoded > 0 && guideLevel > 0.0f;
-    if (guided) mGuided.prepare(guideDecoded, guideLevel);
-    const StereoFrames *source = guided ? static_cast<const StereoFrames *>(&mGuided) : &mBlockFrames;
     // The Practice Loop: free playback before B goes on at A (#18).
-    int64_t loopStart = 0;
-    int64_t loopEnd = 0;
-    const bool looping = transport == Transport::Playing && practiceLoop(loopStart, loopEnd) && loopEnd <= decoded &&
-                         start < loopEnd;
+    Loop loop;
+    const bool beforeLoopEnd = transport == Transport::Playing && practiceLoop(loop.start, loop.end) && start < loop.end;
+    const SwitchState switching = advanceSwitch(transport, start, numFrames, seek >= 0, transpose, beforeLoopEnd ? loop.end : 0);
+    const Loaded &current = *mCurrent.load();
+    const Loaded &load = switching == SwitchState::Fading || switching == SwitchState::Done ? *mNext.load() : current;
+    // Completion first: if it is set, the decoded count read after it is final (see DecodedFrames).
+    const bool complete = load.audio.complete();
+    const int64_t decoded = load.audio.decoded();
+    const int64_t currentDecoded = current.audio.decoded();
+    // While changing over, both must hold all of it.
+    const bool looping = beforeLoopEnd && loop.end <= decoded && (switching != SwitchState::Fading || loop.end <= currentDecoded);
     if (looping) {
-        const int64_t fade = std::min<int64_t>(mSampleRate.load(std::memory_order_relaxed) / kLoopFadeDivisor,
-                                               (loopEnd - loopStart) / 2);
-        mLooped.prepare(*source, loopStart, loopEnd, std::max<int64_t>(fade, 1));
-        source = &mLooped;
+        loop.fade = std::max<int64_t>(std::min<int64_t>(mSampleRate.load(std::memory_order_relaxed) / kLoopFadeDivisor,
+                                                        (loop.end - loop.start) / 2), 1);
+    } else {
+        loop = Loop{};
+    }
+    const float guideLevel = mGuideLevel.load(std::memory_order_relaxed);
+    const StereoFrames *source = &mSource.prepare(load, guideLevel, loop);
+    if (switching == SwitchState::Fading) {
+        mSwitched.prepare(mFadingSource.prepare(current, guideLevel, loop), *source, looping ? kLoopedReadable : currentDecoded,
+                          start - mSwitchPlayed + mBacking.lead(), switchFadeFrames());
+        source = &mSwitched;
     }
     const int32_t written = mBacking.render(*source, start, looping ? kLoopedReadable : decoded, complete || looping,
                                             seek >= 0, transpose, out, numFrames);
+    if (switching == SwitchState::Fading) {
+        mSwitchPlayed += written;
+        if (mSwitchPlayed >= mBacking.lead() + switchFadeFrames()) mSwitch.store(SwitchState::Done);
+    }
     int64_t pos = start + written;
-    if (looping && pos >= loopEnd) pos = loopStart + (pos - loopStart) % (loopEnd - loopStart);
+    if (looping && pos >= loop.end) pos = loop.start + (pos - loop.start) % (loop.end - loop.start);
     bool finished = !looping && complete && pos >= decoded;
 
     if (transport == Transport::Recording) {
@@ -878,7 +1088,6 @@ oboe::DataCallbackResult PlaybackEngine::onAudioReady(oboe::AudioStream *, void 
         Transport expected = transport;
         mTransport.compare_exchange_strong(expected, Transport::Idle);
     }
-    return oboe::DataCallbackResult::Continue;
 }
 
 }  // namespace meavox

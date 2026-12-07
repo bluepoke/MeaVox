@@ -27,17 +27,18 @@ class PracticeAudioTest {
     }
 
     /** Loads [seconds] of stereo Backing Audio, its frames from [sample]. */
-    private fun load(seconds: Int, sample: (Int) -> Float) {
+    private fun load(seconds: Int, sample: (Int) -> Float): Long {
         val frames = seconds * RATE
-        NativePlayback.beginLoad(handle, 2, RATE, frames.toLong())
-        NativePlayback.appendLoad(handle, interleaved(frames, sample), frames)
-        NativePlayback.endLoad(handle)
+        val load = NativePlayback.beginLoad(handle, 2, RATE, frames.toLong())
+        NativePlayback.appendLoad(handle, load, interleaved(frames, sample), frames)
+        NativePlayback.endLoad(handle, load)
+        return load
     }
 
-    private fun loadGuide(seconds: Int, sample: (Int) -> Float) {
+    private fun loadGuide(load: Long, seconds: Int, sample: (Int) -> Float) {
         val frames = seconds * RATE
-        assertTrue(NativePlayback.beginGuideLoad(handle, 2, RATE))
-        NativePlayback.appendGuideLoad(handle, interleaved(frames, sample), frames)
+        assertTrue(NativePlayback.beginGuideLoad(handle, load, 2, RATE))
+        NativePlayback.appendGuideLoad(handle, load, interleaved(frames, sample), frames)
     }
 
     /** Runs the audio callback for [frames], in bursts as a device asks for them; interleaved stereo. */
@@ -118,9 +119,9 @@ class PracticeAudioTest {
     fun theLoopStaysAtItsTimesWhenAFileAtAnotherRateIsLoaded() {
         NativePlayback.setPracticeLoop(handle, 1_000, 2_000)
         val rate = 44_100
-        NativePlayback.beginLoad(handle, 2, rate, 4L * rate)
-        NativePlayback.appendLoad(handle, FloatArray(4 * rate * 2) { 0.1f }, 4 * rate)
-        NativePlayback.endLoad(handle)
+        val load = NativePlayback.beginLoad(handle, 2, rate, 4L * rate)
+        NativePlayback.appendLoad(handle, load, FloatArray(4 * rate * 2) { 0.1f }, 4 * rate)
+        NativePlayback.endLoad(handle, load)
         NativePlayback.seekTo(handle, rate.toLong())
         assertTrue(NativePlayback.play(handle))
 
@@ -131,8 +132,8 @@ class PracticeAudioTest {
 
     @Test
     fun theGuideVocalJoinsFreePlaybackTransposedWithIt() {
-        load(4) { 0f }
-        loadGuide(4) { i -> 0.4f * tone(440.0, i) }
+        val load = load(4) { 0f }
+        loadGuide(load, 4) { i -> 0.4f * tone(440.0, i) }
         NativePlayback.setGuideLevel(handle, 0.5f)
         NativePlayback.setTranspose(handle, 3)
         assertTrue(NativePlayback.play(handle))

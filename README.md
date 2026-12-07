@@ -99,7 +99,7 @@ Target platform: Android 10+ (minSdk 29), `arm64-v8a` (plus `x86_64` for the emu
 
 ## Known limitations
 
-- Playback decodes the whole Original Audio into memory (float stereo, about 11.5 MB per minute at 48 kHz). That's fine for songs, but long videos use a lot of memory.
+- Playback decodes the whole Original Audio into memory (float stereo, about 11.5 MB per minute at 48 kHz). That's fine for songs, but long videos use a lot of memory. Switching between Instrumental and Original Audio during playback holds both for a moment.
 - A file the device can't decode is still imported; it only fails afterwards, when its vocals are removed or it is played. If decoding fails part-way through a file, the part decoded so far stays playable.
 - Takes are aligned with the latency the engine reports when recording starts, plus a Latency Correction set by ear in Review per output route and path (ADR 23). Output xruns during a Take are corrected (ADR 13). Input overruns are not: they are rare, because the input buffer holds twice the output's capacity.
 - While a Take is recorded or reviewed, its audio is held in memory (mono float, about 11.5 MB per minute at 48 kHz) on top of the Backing Audio.

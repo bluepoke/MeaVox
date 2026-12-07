@@ -13,6 +13,8 @@ import eu.schicht8.meavox.core.port.InputLevel
 import eu.schicht8.meavox.core.port.LoadId
 import eu.schicht8.meavox.core.port.OutputStatus
 import eu.schicht8.meavox.core.port.Playback
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -156,7 +158,38 @@ class FakeAudioEngine(private val durationsMs: Map<AudioFile, Long> = emptyMap()
     private var recordingPath = OutputPath.Normal
     private var recordingLatencyFrames = 0L
 
+    /** Times a [load] stopped free playback. */
+    var interruptions = 0
+        private set
+
+    /** While set, [switchTo] prepares the other Backing Audio until it completes; the loaded one plays on. */
+    var switchPreparation: CompletableDeferred<Unit>? = null
+
+    /** Playback is already changing over: cancelling [switchTo] comes too late. */
+    var changingOver = false
+
+    /** What [switchTo] reports: false simulates audio that can't take over, e.g. at another rate. */
+    var canSwitch = true
+
+    override suspend fun switchTo(audio: AudioFile, guideVocal: AudioFile?): Boolean {
+        val load = current
+        fun changeOver() {
+            state.update { it.copy(loaded = audio, durationMs = durationsMs[audio] ?: 0) }
+            this.guideVocal = guideVocal
+        }
+        try {
+            switchPreparation?.await()
+        } catch (e: CancellationException) {
+            if (changingOver && load == current) changeOver()
+            throw e
+        }
+        if (!canSwitch || load != current || state.value.loaded == null) return false
+        changeOver()
+        return true
+    }
+
     override suspend fun load(audio: AudioFile, onProgress: (Float) -> Unit): LoadId {
+        if (state.value.playing) interruptions++
         listOf(0f, 0.5f, 1f).forEach(onProgress)
         heldTake = null
         // A Guide Vocal belongs to the Backing Audio it was loaded for.

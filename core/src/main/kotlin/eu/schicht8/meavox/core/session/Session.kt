@@ -32,6 +32,7 @@ import eu.schicht8.meavox.core.port.Playback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -139,9 +140,10 @@ class Session private constructor(
     }
 
     /**
-     * Stores the Backing Audio [choice] for the Track. During free playback it is heard at once,
-     * at the same position; while a Take is recorded, reviewed or played back, once the Session is
-     * Idle again. Returns false, and changes nothing, for the Instrumental while the Track has none.
+     * Stores the Backing Audio [choice] for the Track. During free playback it takes over at the same
+     * position, without a pause, once it is prepared; [backing] says what plays until then. While a Take
+     * is recorded, reviewed or played back, it is loaded once the Session is Idle again. Returns false,
+     * and changes nothing, for the Instrumental while the Track has none.
      */
     suspend fun chooseBacking(choice: BackingChoice): Boolean {
         var chosen = false
@@ -473,8 +475,12 @@ class Session private constructor(
     suspend fun play(take: TakeId): Boolean = mutex.withLock {
         if (_state.value != SessionState.Idle) return@withLock false
         val stored = deps.takes.get(take) ?: return@withLock false
+        endSwitchLocked()
         engine.pause()
-        if (!engine.loadTake(deps.files.take(track.id, stored.id), stored.startFrame)) return@withLock false
+        if (!engine.loadTake(deps.files.take(track.id, stored.id), stored.startFrame)) {
+            becomeIdleLocked() // with the switch just ended, if there was one
+            return@withLock false
+        }
         _state.value = SessionState.PlayingTake(stored)
         applyGuideVocalLocked()
         applyMonitoringLocked()
@@ -520,6 +526,7 @@ class Session private constructor(
     suspend fun previewMix(id: MixId): Boolean = mutex.withLock {
         if (_state.value != SessionState.Idle) return@withLock false
         val parts = deps.mixes.resolve(id)
+        endSwitchLocked()
         engine.pause()
         // The Take is held in memory with the Backing Audio, so load the backing first: a load drops it.
         if (parts.backing != _backing.value) {
@@ -616,6 +623,7 @@ class Session private constructor(
     private suspend fun startRecordingOrCountdownLocked(from: Long): SessionState.CountingDown? {
         // Open the microphone before counting down, so a missing permission shows at once.
         if (!enableMicrophone()) throw MicrophoneUnavailable()
+        endSwitchLocked()
         engine.pause()
         engine.seekTo(from)
         if (!_countdownEnabled.value) {
@@ -692,8 +700,51 @@ class Session private constructor(
         applyGuideVocalLocked(position)
     }
 
+    /** A change of the Backing Audio under free playback: [job] ends once the engine has changed over, or can't. */
+    private class Switch(val to: BackingAudio, val guideVocal: AudioFile?, val job: Job)
+
+    private var switch: Switch? = null
+
+    /**
+     * Switches free playback to [backing] without a pause (#60): what plays goes on until the engine has
+     * prepared the other, which may take some seconds late in a song, so nothing waits for it here.
+     */
+    private suspend fun switchUnderPlaybackLocked(backing: BackingAudio) {
+        if (switch?.to == backing) return
+        endSwitchLocked()
+        if (backing == _backing.value) return
+        // The Guide Vocal takes over with its Instrumental.
+        val guide = vocalStemOf(backing)?.takeIf { _guideVocalLevel.value > 0f }
+        val job = observers.launch { engine.switchTo(fileOf(backing), guide) }
+        val started = Switch(backing, guide, job)
+        switch = started
+        observers.launch {
+            job.join()
+            mutex.withLock {
+                if (switch !== started) return@withLock
+                endSwitchLocked()
+                val playback = engine.playback.value
+                // It couldn't take over, e.g. at another sample rate: load it, with a pause.
+                switchBackingLocked(wantedBacking, playback.positionMs, resume = playback.playing)
+                applyGuideVocalLocked(playback.positionMs)
+            }
+        }
+    }
+
+    /**
+     * Ends a switch under free playback, if one runs, before anything that needs to know its Backing Audio:
+     * abandoned, unless the engine has changed over or is about to; then it is the new one.
+     */
+    private suspend fun endSwitchLocked() {
+        val ended = switch ?: return
+        switch = null
+        ended.job.cancelAndJoin()
+        if (engine.playback.value.loaded == fileOf(ended.to)) backingLoaded(ended.to, ended.guideVocal)
+    }
+
     /** Loads [backing] and continues at [positionMs]; the stems are sample-aligned with the Original Audio. */
     private suspend fun switchBackingLocked(backing: BackingAudio, positionMs: Long, resume: Boolean) {
+        endSwitchLocked()
         if (backing == _backing.value) return
         loadBacking(backing)
         engine.seekTo(positionMs)
@@ -710,7 +761,10 @@ class Session private constructor(
         val state = _state.value
         if (state is SessionState.PreviewingMix) return
         val stem = availableVocalStem()
+        val switching = switch
         when {
+            // The Guide Vocal goes and comes with the Backing Audio then; one just raised is loaded after it.
+            switching != null -> Unit
             stem == null -> {
                 if (guideVocal != null) engine.clearGuideVocal()
                 guideVocal = null
@@ -724,15 +778,18 @@ class Session private constructor(
             is SessionState.Recording -> recordingOverHeadphones
             else -> false
         }
-        engine.setGuideVocalLevel(if (audible && stem != null && stem == guideVocal) _guideVocalLevel.value else 0f)
+        val held = guideVocal != null || switching?.guideVocal != null
+        engine.setGuideVocalLevel(if (audible && held) _guideVocalLevel.value else 0f)
     }
 
     /** The Take being recorded goes out over headphones: the Guide Vocal may be heard meanwhile. */
     private var recordingOverHeadphones = false
 
     /** The Vocal Stem of the Instrumental that plays, if the Track can have a Guide Vocal now. */
-    private fun availableVocalStem(): AudioFile? {
-        val instrumental = _backing.value as? BackingAudio.Instrumental ?: return null
+    private fun availableVocalStem(): AudioFile? = vocalStemOf(_backing.value)
+
+    private fun vocalStemOf(backing: BackingAudio): AudioFile? {
+        val instrumental = backing as? BackingAudio.Instrumental ?: return null
         if (latestTrack.guideVocalUnavailable(instrumental) != null) return null
         return deps.files.stems(track.id, instrumental.model).vocalStem
     }
@@ -762,7 +819,11 @@ class Session private constructor(
     private suspend fun loadBacking(backing: BackingAudio, onProgress: (Float) -> Unit = {}) {
         load = engine.load(fileOf(backing), onProgress)
         // The engine dropped the Guide Vocal with the Backing Audio it belonged to.
-        guideVocal = null
+        backingLoaded(backing, guideVocal = null)
+    }
+
+    private fun backingLoaded(backing: BackingAudio, guideVocal: AudioFile?) {
+        this.guideVocal = guideVocal
         _backing.value = backing
         _guideVocalUnavailable.value = latestTrack.guideVocalUnavailable(backing)
     }
@@ -806,7 +867,11 @@ class Session private constructor(
                     _guideVocalUnavailable.value = now.guideVocalUnavailable(_backing.value)
                     if (_state.value == SessionState.Idle) {
                         val playback = engine.playback.value
-                        switchBackingLocked(wantedBacking, playback.positionMs, resume = playback.playing)
+                        if (playback.playing) {
+                            switchUnderPlaybackLocked(wantedBacking)
+                        } else {
+                            switchBackingLocked(wantedBacking, playback.positionMs, resume = false)
+                        }
                         applyGuideVocalLocked(playback.positionMs)
                     }
                 }

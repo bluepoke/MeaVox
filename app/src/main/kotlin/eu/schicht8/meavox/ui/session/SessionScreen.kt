@@ -635,15 +635,17 @@ private fun BackingChoiceControl(track: Track, onChoose: (BackingChoice) -> Unit
 private fun shownBackingChoice(track: Track): BackingChoice =
     if (track.instrumentalModel != null) track.backingChoice else BackingChoice.OriginalAudio
 
-/** What the Backing Audio choice has to say, if anything: no Instrumental yet, or it switches after the Take. */
+/** What the Backing Audio choice has to say, if anything: no Instrumental yet, or what plays isn't the choice yet. */
 @Composable
-private fun backingHint(track: Track, playing: BackingAudio?): String? {
+private fun backingHint(track: Track, playing: BackingAudio?, state: SessionState): String? {
     if (track.vocalFree || playing == null) return null
     val available = track.instrumentalModel != null
     val shown = shownBackingChoice(track)
     val playingShown = (playing is BackingAudio.Instrumental) == (shown == BackingChoice.Instrumental)
     return when {
         !available -> stringResource(R.string.session_instrumental_later)
+        // Free playback goes on until the other one is prepared (#60).
+        !playingShown && state == SessionState.Idle -> stringResource(R.string.session_switching)
         // Never under a Take being recorded, reviewed or played back (ADR 20).
         !playingShown -> stringResource(R.string.session_switches_after_take)
         else -> null
@@ -971,7 +973,7 @@ private fun transposeHint(transpose: Transpose, state: SessionState): String? {
 @Composable
 private fun SessionSettings(track: Track, content: SessionContent, actions: SessionActions) {
     val hints = listOfNotNull(
-        backingHint(track, content.backing),
+        backingHint(track, content.backing, content.state),
         loopHint(content.practiceLoop),
         transposeHint(content.transpose, content.state),
     )
