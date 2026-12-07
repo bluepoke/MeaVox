@@ -142,5 +142,14 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from a
 
 1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes; `NativeLoudnessMeterTest` measures spans late in a FLAC and an AAC file.
 2. **Keep, Instrumental.** Record 10 s at the start and 10 s near the end. **Keep** takes about as long for both.
-3. **Keep, Original Audio.** Switch the Backing Audio to the Original Audio and repeat. **Keep** again takes about as long for both (a few seconds on the Tab, #58), not a minute for the late one.
+3. **Keep, Original Audio.** Switch the Backing Audio to the Original Audio and repeat. **Keep** again takes about as long for both (a few seconds at most on the Tab), not a minute for the late one.
 4. **Same level.** The new Mix of the late Take starts with the voice about as loud as the backing. **Match Level** in the Mix Editor gives the same vocal level again.
+
+## MP3 files decode quickly (#58)
+
+Prerequisites: a slow device (Galaxy Tab S6 Lite), a second one (e.g. a Pixel on Android 17), and on each a Ready Track imported from an MP3 of about 4 minutes.
+
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes; `AudioDecoderMp3Test` compares the samples with those of decoding packet by packet.
+2. **Backing Export.** Export the Original Audio at Transpose 0 as 16-bit WAV: on the Tab it takes some seconds with a release build, not most of a minute. The progress runs to 100 %.
+3. **Same length.** Export the Instrumental the same way: the two files differ by a few bytes at most (their titles).
+4. **Playback.** Play the Original Audio from the start, seek to near its end, and let it play out: no gaps, clicks or cut-off end. Switching between Instrumental and Original Audio keeps the beat.

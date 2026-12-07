@@ -56,4 +56,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit4)
+    // Writes the MP3 files the decoder is tested with (#58); Android has no MP3 encoder.
+    androidTestImplementation(project(":export"))
 }

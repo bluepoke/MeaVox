@@ -93,6 +93,9 @@ class NativeLoudnessMeterTest {
         return AudioFile(file.path)
     }
 
+    private fun mp3(name: String, frames: Int, sample: (frame: Int) -> Float) =
+        AudioFile(File(dir, "$name.mp3").also { writeMp3(it, RATE, frames, sample = sample) }.path)
+
     private fun measure(audio: AudioFile, from: Long = 0, to: Long = Long.MAX_VALUE) = runBlocking { meter.integratedLoudness(audio, from, to) }
 
     @Test
@@ -138,9 +141,18 @@ class NativeLoudnessMeterTest {
     }
 
     @Test
+    fun aSpanLateInAnMp3IsMeasuredWhereItIs() {
+        val original = mp3("late", 80 * RATE, ::loudFrom60To70)
+
+        assertEquals(-18f, checkNotNull(measure(original, 60L * RATE, 70L * RATE)), 0.1f)
+        assertEquals(-48f, checkNotNull(measure(original, 71L * RATE, 79L * RATE)), 0.2f)
+    }
+
+    @Test
     fun aSpanBeyondTheEndHasNoMeasurableLoudness() {
         assertNull(measure(flac("short-flac", 2, 5 * RATE) { sine(-18.0, it) }, 60L * RATE, 70L * RATE))
         assertNull(measure(aac("short-aac", 5 * RATE) { sine(-18.0, it) }, 60L * RATE, 70L * RATE))
+        assertNull(measure(mp3("short-mp3", 5 * RATE) { sine(-18.0, it) }, 60L * RATE, 70L * RATE))
     }
 
     @Test

@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
@@ -105,6 +106,14 @@ object AudioDecoder {
     private const val FLAC_MARKER = "fLaC"
     private const val FLAC_BLOCK_FRAMES = 4096
 
+    /**
+     * At most this many MP3 packets go into one input buffer, about half a second of audio. Each buffer costs
+     * a round trip to the decoder of some milliseconds on a Galaxy Tab S6 Lite, far more than decoding its
+     * 26 ms packet does (#58). MP3 packets say themselves where they end, so a decoder takes several at once;
+     * those of AAC and Opus don't. The bound keeps the output buffers small at low bit rates.
+     */
+    private const val MP3_PACKETS_PER_BUFFER = 20
+
     private fun decodeWithPlatform(path: String, sink: Sink, startFrame: Long) {
         val extractor = MediaExtractor()
         try {
@@ -124,7 +133,8 @@ object AudioDecoder {
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
-                Decoding(extractor, codec, sink, durationUs, startFrame).run()
+                val packetsPerBuffer = if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_MPEG) MP3_PACKETS_PER_BUFFER else 1
+                Decoding(extractor, codec, sink, durationUs, startFrame, packetsPerBuffer).run()
             } finally {
                 codec.release()
             }
@@ -145,6 +155,7 @@ object AudioDecoder {
         private val sink: Sink,
         private val durationUs: Long,
         private val startFrame: Long,
+        private val packetsPerBuffer: Int,
     ) {
         private val info = MediaCodec.BufferInfo()
         private var inputDone = false
@@ -174,17 +185,34 @@ object AudioDecoder {
             while (!inputDone) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index < 0) break
-                val size = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
+                val timeUs = extractor.sampleTime
+                val size = readPackets(codec.getInputBuffer(index)!!)
                 if (size < 0) {
                     codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                     inputDone = true
                 } else {
-                    codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                    extractor.advance()
+                    codec.queueInputBuffer(index, 0, size, timeUs, 0)
                 }
                 fed = true
             }
             return fed
+        }
+
+        /**
+         * Fills [buffer] with the next compressed sample and, up to [packetsPerBuffer], those after it that
+         * still fit. Returns the bytes read, negative at the end of the file.
+         */
+        private fun readPackets(buffer: ByteBuffer): Int {
+            var size = extractor.readSampleData(buffer, 0)
+            if (size < 0) return size
+            var packets = 1
+            while (extractor.advance() && packets < packetsPerBuffer && extractor.sampleSize <= buffer.capacity() - size) {
+                val read = extractor.readSampleData(buffer, size)
+                if (read < 0) break
+                size += read
+                packets++
+            }
+            return size
         }
 
         /** Hands every ready output buffer to the sink. Returns whether any was handled. */
