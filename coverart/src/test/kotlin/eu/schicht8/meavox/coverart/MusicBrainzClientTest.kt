@@ -13,6 +13,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 
@@ -39,6 +41,14 @@ class MusicBrainzClientTest {
     }
 
     private fun search(http: RecordedHttp) = MusicBrainzClient(MusicBrainzClient.userAgent("0.1.0"), http, now = { 0L })
+
+    /** A client on the test's virtual time, requests included: on a real thread they could see the clock already moved on. */
+    private fun TestScope.spacedClient(http: MusicBrainzClient.Http) = MusicBrainzClient(
+        MusicBrainzClient.userAgent("0.1.0"),
+        http,
+        now = { testScheduler.currentTime },
+        dispatcher = StandardTestDispatcher(testScheduler),
+    )
 
     @Test
     fun `searches release groups by title and artist and identifies the app`() = runTest {
@@ -120,7 +130,7 @@ class MusicBrainzClientTest {
             sentAt += testScheduler.currentTime
             MusicBrainzClient.Response(200, """{"release-groups":[]}""")
         }
-        val search = MusicBrainzClient(MusicBrainzClient.userAgent("0.1.0"), http, now = { testScheduler.currentTime })
+        val search = spacedClient(http)
 
         search.search("Bad", null)
         search.search("Thriller", null)
@@ -156,7 +166,7 @@ class MusicBrainzClientTest {
             sentAt += testScheduler.currentTime
             MusicBrainzClient.Response(200, if ("/recording" in url) """{"recordings":[]}""" else """{"release-groups":[]}""")
         }
-        val client = MusicBrainzClient(MusicBrainzClient.userAgent("0.1.0"), http, now = { testScheduler.currentTime })
+        val client = spacedClient(http)
 
         client.search("Bad", null)
         client.recordings("Bad", "Michael Jackson")

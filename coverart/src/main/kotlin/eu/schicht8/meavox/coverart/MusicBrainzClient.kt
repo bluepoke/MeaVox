@@ -13,6 +13,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
@@ -32,13 +33,15 @@ import kotlinx.serialization.json.jsonPrimitive
  * Cover Art Archive (https://coverartarchive.org); and the [RecordingLookup] of #52, which finds a
  * song's recordings to check the title and artist suggested when it is added. Requests name the app in
  * the User-Agent and reach MusicBrainz at most once a second, both kinds together, as it asks; a request
- * that comes sooner waits. [now] is a monotonic clock in milliseconds.
+ * that comes sooner waits. [now] is a monotonic clock in milliseconds;
+ * the requests block a thread of [dispatcher].
  */
 class MusicBrainzClient(
     /** See [userAgent]. */
     private val userAgent: String,
     private val http: Http = UrlHttp,
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : CoverSearch, RecordingLookup {
     class Response(val status: Int, val body: String)
 
@@ -77,7 +80,7 @@ class MusicBrainzClient(
         val params = listOf("query" to query, "fmt" to "json", "limit" to "$limit")
             .joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
         val response = try {
-            spaced { runInterruptible(Dispatchers.IO) { http.get("$BASE/ws/2/$entity?$params", userAgent) } }
+            spaced { runInterruptible(dispatcher) { http.get("$BASE/ws/2/$entity?$params", userAgent) } }
         } catch (e: IOException) {
             throw unavailable(FailureReason(FailureKind.ServiceUnreachable, e.message, NAME), e)
         }
