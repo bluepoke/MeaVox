@@ -1,6 +1,6 @@
 # 26. Stems are compressed when the Original Audio is lossy
 
-- Status: Accepted (amends ADR 7, ADR 8, ADR 15). Some checks are still open, see the end
+- Status: Accepted (amends ADR 7, ADR 8, ADR 15)
 - Date: 2026-12-08
 
 ## Context
@@ -75,9 +75,10 @@ both stems of the 4 minutes took, in a release build:
 
 The audio was synthetic, and a plain split stood in for the Separation Model.
 
-## Still open
-In the [hardware checklist](../hardware-checklist.md):
-- **In the app**: real songs and models, a loopback Take over the compressed Instrumental, and how long loading takes late in a song.
-- **Other devices**: only this one was measured.
-- **Listening test** of the Instrumental (Fast and Best), also above 11 kHz, which Spleeter leaves in it. If 128 kbps isn't enough,
-  raise the lower bound in `StemCompression`.
+## Checked in the app (2026-12-08)
+The project owner checked version 1.2.0 (release build) by hand on the same tablet: compressing, loopback Takes at the start and the end
+of a song, the Guide Vocal, and listening to the Instrumental (Fast and Best). All of it was fine, so the lower bound stays at 128 kbps.
+- The stems of a song with 4 MB of Original Audio take about 8 MB together, instead of the 86 to 90 MB measured for such songs in #38.
+- Switching the Backing Audio late in a song took about 3 s (estimated, not timed).
+
+Only this device was checked. On others the alignment check decides for each stem, and a stem that fails it stays FLAC.
