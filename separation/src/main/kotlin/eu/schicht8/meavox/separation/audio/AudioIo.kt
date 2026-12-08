@@ -31,7 +31,7 @@ interface FlacCodec {
     fun read(file: File, sink: PcmStream)
 }
 
-/** Lossy files for the stems, written by the platform's encoders (ADR 26). */
+/** Lossy files for the stems, written by the platform's encoders (ADR 26). Used by several threads at once, each with its own file. */
 interface LossyCodec {
     /** The bitrate of [file]'s audio in bits per second; null if it is lossless, or of a kind not known to be lossy. */
     fun lossyBitrate(file: File): Int?

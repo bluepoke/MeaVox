@@ -9,6 +9,7 @@ import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.model.Transpose
 import eu.schicht8.meavox.core.port.MixRender
+import eu.schicht8.meavox.core.port.SeparationProgress
 import eu.schicht8.meavox.core.port.StemFormat
 import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.separation.ModelSeparator
@@ -30,6 +31,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Collections
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -43,7 +45,11 @@ import kotlin.random.Random
 @RunWith(AndroidJUnit4::class)
 class CompressedStemsTest {
     private val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "compressed-stems-test").apply { mkdirs() }
-    private val keptAsFlac = mutableListOf<String>()
+    private val keptAsFlac: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** When the last Separation began to compress its stems. */
+    @Volatile
+    private var compressingSince = 0L
 
     @After
     fun cleanUp() {
@@ -121,7 +127,8 @@ class CompressedStemsTest {
 
         val stems = separate(original, rate)
 
-        Log.i(TAG, "$seconds s of $format separated and compressed in ${(System.nanoTime() - started) / 1_000_000} ms")
+        val ended = System.nanoTime()
+        Log.i(TAG, "$seconds s of $format: separated in ${(compressingSince - started) / 1_000_000} ms, compressed in ${(ended - compressingSince) / 1_000_000} ms")
         assertEquals("every stem compressed", emptyList<String>(), keptAsFlac)
         assertEquals(setOf("instrumental.${format.extension}", "vocals.${format.extension}"), File(stems.directory.path).list()?.toSet())
         // A second near the start and one near the end; a whole song decoded wouldn't fit the memory.
@@ -202,7 +209,12 @@ class CompressedStemsTest {
         val model = SeparationModel(id, "Split", download = null) { Split(rate) }
         val stems = StemLocation(AppDirectory(File(dir, "stems").path))
         val separator = ModelSeparator(listOf(model), ModelStore(File(dir, "models")), Decoder, Flac, Lossy, onKeptAsFlac = { why, _ -> keptAsFlac += why })
-        runBlocking { separator.separate(AudioFile(original.path), id, stems, AppDirectory(File(dir, "checkpoint").path)) }
+        compressingSince = 0
+        runBlocking {
+            separator.separate(AudioFile(original.path), id, stems, AppDirectory(File(dir, "checkpoint").path)) {
+                if (it.stage == SeparationProgress.Stage.CompressingStems && compressingSince == 0L) compressingSince = System.nanoTime()
+            }
+        }
         assertTrue("checkpoint removed", !File(dir, "checkpoint").exists())
         return stems
     }

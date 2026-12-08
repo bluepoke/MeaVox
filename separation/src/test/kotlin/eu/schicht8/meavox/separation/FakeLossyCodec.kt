@@ -21,7 +21,7 @@ class FakeLossyCodec(private val files: RawPcmFiles) : LossyCodec {
     /** Changes the decoded audio (interleaved stereo, priming included), as a faulty codec would. */
     var damage: (FloatArray) -> FloatArray = { it }
 
-    /** Runs when an encoder is opened, with how many were before. */
+    /** Runs when an encoder is opened, with how many were before; one at a time. */
     var onEncode: (Int) -> Unit = {}
 
     val encoded = mutableListOf<Encoded>()
@@ -29,8 +29,10 @@ class FakeLossyCodec(private val files: RawPcmFiles) : LossyCodec {
     override fun lossyBitrate(file: File): Int? = originalBitrate
 
     override fun writer(file: File, format: StemFormat, channels: Int, sampleRate: Int, bitrate: Int): PcmWriter {
-        onEncode(encoded.size)
-        encoded += Encoded(format, sampleRate, bitrate)
+        synchronized(encoded) {
+            onEncode(encoded.size)
+            encoded += Encoded(format, sampleRate, bitrate)
+        }
         val blocks = mutableListOf(FloatArray(delay * channels))
         return object : PcmWriter {
             private var finished = false

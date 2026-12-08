@@ -7,9 +7,17 @@ import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.port.SeparationProgress
 import eu.schicht8.meavox.core.port.StemFormat
 import eu.schicht8.meavox.core.port.StemLocation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -47,7 +55,7 @@ class ModelSeparatorTest {
     private val catalogue = listOf(SeparationModel(model, "Linear", download = null) { separator })
 
     private val lossy = FakeLossyCodec(files)
-    private val keptAsFlac = mutableListOf<String>()
+    private val keptAsFlac: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
     private fun modelSeparator() =
         ModelSeparator(catalogue, ModelStore(File(dir, "models")), files, files, lossy, onKeptAsFlac = { why, _ -> keptAsFlac += why })
@@ -245,7 +253,7 @@ class ModelSeparatorTest {
         lossy.originalBitrate = 130_000
         val stems = stemsIn("stems")
         val checkpoint = AppDirectory(File(dir, "cp").path)
-        lossy.onEncode = { if (it == 1) throw ProcessKilled() } // the Instrumental is compressed, the Vocal Stem isn't
+        lossy.onEncode = { if (it == 1) throw ProcessKilled() } // one stem may be compressed, the other isn't
         assertFailsWith<ProcessKilled> { modelSeparator().separate(AudioFile(song.path), model, stems, checkpoint) }
         File(checkpoint.path, "vocals.webm.part").writeText("cut short")
         lossy.onEncode = {}
@@ -256,6 +264,38 @@ class ModelSeparatorTest {
         assertEquals(0, separator.calls)
         assertEquals(setOf("instrumental.webm", "vocals.webm"), File(stems.directory.path).list()?.toSet())
         assertFalse(File(checkpoint.path).exists())
+        assertAligned(song, stems, StemFormat.Opus)
+    }
+
+    @Test
+    fun `cancelling while compressing stops it, and the next run compresses without separating again`() = runBlocking<Unit> {
+        val song = song("song", 4 * 48_000, 48_000)
+        lossy.originalBitrate = 130_000
+        val stems = stemsIn("stems")
+        val checkpoint = AppDirectory(File(dir, "cp").path)
+        val encoding = CompletableDeferred<Unit>()
+        val stopped = AtomicBoolean()
+        lossy.onEncode = {
+            encoding.complete(Unit)
+            try {
+                Thread.sleep(60_000)
+            } catch (e: InterruptedException) {
+                stopped.set(true)
+                throw e
+            }
+        }
+        val job = launch(Dispatchers.Default) { modelSeparator().separate(AudioFile(song.path), model, stems, checkpoint) }
+        encoding.await()
+
+        withTimeout(10_000) { job.cancelAndJoin() }
+
+        assertTrue(stopped.get(), "the encoder stopped before the Separation ended")
+        assertEquals(emptyList(), File(stems.directory.path).list().orEmpty().toList())
+        assertEquals(emptyList(), keptAsFlac.toList(), "cancelling is no reason to keep FLAC")
+        lossy.onEncode = {}
+        separator = LinearSeparator()
+        modelSeparator().separate(AudioFile(song.path), model, stems, checkpoint)
+        assertEquals(0, separator.calls)
         assertAligned(song, stems, StemFormat.Opus)
     }
 

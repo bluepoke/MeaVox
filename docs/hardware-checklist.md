@@ -170,7 +170,7 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from a
 
 Prerequisites: a slow device (Galaxy Tab S6 Lite), a song downloaded from YouTube (Opus, 48 kHz), an MP3 or M4A at 44.1 kHz, a FLAC or WAV file, all of about 4 minutes, and wired headphones for an acoustic loopback. Watch `adb logcat -s MeaVoxStems MeaVoxEngine`; a line of `MeaVoxStems` says why a stem stayed FLAC.
 
-1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes. `CompressedStemsTest` runs a Separation with the device's own codecs and logs how long it takes (`adb logcat -s CompressedStemsTest`).
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes. `CompressedStemsTest` runs a Separation with the device's own codecs and logs how long it takes (`adb logcat -s CompressedStemsTest`): on the Tab S6 Lite about 30 s to compress 4 minutes in a release build, much longer in a debug build. `AudioDecoderJoinedPacketsTest` checks that joined packets decode to the very same samples.
 2. **Formats.** Separate all three. After "Removing vocals", "Compressing stems" shows for the first two. Their stems are `.webm` and `.m4a`, those of the third `.flac`, and no `*.checkpoint` directory is left. Note how long compressing takes.
 3. **Storage.** The storage screen shows a few MB of stems for the first two. Delete them: their directory is gone. Open the song: they are made again.
 4. **Killed while compressing.** During "Compressing stems", `adb shell am force-stop eu.schicht8.meavox` (MeaVox Max: `eu.schicht8.meavox.max`). Open the app again: it goes on with "Compressing stems", without removing the vocals again.

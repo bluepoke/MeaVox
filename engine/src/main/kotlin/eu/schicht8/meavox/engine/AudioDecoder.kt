@@ -122,13 +122,22 @@ object AudioDecoder {
     private const val FLAC_MARKER = "fLaC"
     private const val FLAC_BLOCK_FRAMES = 4096
 
+    /** Room for the most packets that are joined, even at high bit rates. */
+    private const val JOINED_INPUT_BYTES = 1 shl 16
+
     /**
-     * At most this many MP3 packets go into one input buffer, about half a second of audio. Each buffer costs
-     * a round trip to the decoder of some milliseconds on a Galaxy Tab S6 Lite, far more than decoding its
-     * 26 ms packet does (#58). MP3 packets say themselves where they end, so a decoder takes several at once;
-     * those of AAC and Opus don't. The bound keeps the output buffers small at low bit rates.
+     * How to join the packets of a track in [format]; null to hand them over one by one. AAC only in the
+     * stems [LossyFiles] wrote, whose alignment was measured this way: a decoder might cut off another
+     * delay when told of ADTS, and Takes recorded over other files rely on what it did before.
      */
-    private const val MP3_PACKETS_PER_BUFFER = 20
+    private fun joinerFor(file: File, format: MediaFormat): PacketJoiner? = when (format.getString(MediaFormat.KEY_MIME)) {
+        MediaFormat.MIMETYPE_AUDIO_MPEG -> PacketJoiner.Mp3
+        MediaFormat.MIMETYPE_AUDIO_OPUS -> PacketJoiner.Opus.takeIf { PacketJoiner.isSingleOpusStream(format.getByteBuffer(CONFIG)) }
+        MediaFormat.MIMETYPE_AUDIO_AAC -> if (AudioSpan.hasPlaceIn(file)) PacketJoiner.Adts.of(format.getByteBuffer(CONFIG)) else null
+        else -> null
+    }
+
+    private const val CONFIG = "csd-0"
 
     private fun openWithPlatform(file: File, sink: Sink, startFrame: Long): Decoding {
         val extractor = MediaExtractor()
@@ -141,6 +150,10 @@ object AudioDecoder {
             val mime = format.getString(MediaFormat.KEY_MIME)!!
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
             requestedPcmEncoding(mime)?.let { format.setInteger(MediaFormat.KEY_PCM_ENCODING, it) }
+            val joiner = joinerFor(file, format)
+            if (joiner is PacketJoiner.Adts) format.setInteger(MediaFormat.KEY_IS_ADTS, 1)
+            // MP3 fits as it is. Opus and AAC decoders offer buffers for one packet unless asked for more.
+            if (joiner != null && joiner !is PacketJoiner.Mp3) format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, JOINED_INPUT_BYTES)
             codec = try {
                 MediaCodec.createDecoderByType(mime)
             } catch (e: Exception) {
@@ -148,8 +161,7 @@ object AudioDecoder {
             }
             codec.configure(format, null, null, 0)
             codec.start()
-            val packetsPerBuffer = if (mime == MediaFormat.MIMETYPE_AUDIO_MPEG) MP3_PACKETS_PER_BUFFER else 1
-            return Decoding(extractor, codec, sink, durationUs, startFrame, AudioSpan.of(file), packetsPerBuffer)
+            return Decoding(extractor, codec, sink, durationUs, startFrame, AudioSpan.of(file), joiner)
         } catch (e: Throwable) {
             codec?.release()
             extractor.release()
@@ -222,7 +234,7 @@ object AudioDecoder {
         startFrame: Long,
         /** The part that is the file's audio; null for all of it. */
         private val span: AudioSpan?,
-        private val packetsPerBuffer: Int,
+        private val joiner: PacketJoiner?,
     ) : AutoCloseable {
         /** The frames wanted, as the decoder counts them. */
         private val firstFrame = (span?.skip ?: 0) + startFrame
@@ -280,20 +292,27 @@ object AudioDecoder {
         }
 
         /**
-         * Fills [buffer] with the next compressed sample and, up to [packetsPerBuffer], those after it that
-         * still fit. Returns the bytes read, negative at the end of the file.
+         * Fills [buffer] with the next compressed sample and those after it that the [joiner] can add.
+         * Returns the bytes in it, negative at the end of the file.
          */
         private fun readPackets(buffer: ByteBuffer): Int {
-            var size = extractor.readSampleData(buffer, 0)
-            if (size < 0) return size
-            var packets = 1
-            while (extractor.advance() && packets < packetsPerBuffer && extractor.sampleSize <= buffer.capacity() - size) {
-                val read = extractor.readSampleData(buffer, size)
-                if (read < 0) break
-                size += read
-                packets++
+            if (joiner == null) return extractor.readSampleData(buffer, 0).also { extractor.advance() }
+            val packets = ArrayList<ByteArray>()
+            var bytes = 0
+            while (packets.size < joiner.maxPackets) {
+                val size = extractor.sampleSize.toInt()
+                if (size < 0 || packets.isNotEmpty() && joiner.joinedSize(packets.size + 1, bytes + size) > buffer.capacity()) break
+                val packet = ByteArray(size)
+                if (extractor.readSampleData(ByteBuffer.wrap(packet), 0) < 0) break
+                if (packets.isNotEmpty() && !joiner.joins(packets, packet)) break // it starts the next buffer
+                packets += packet
+                bytes += size
+                extractor.advance()
             }
-            return size
+            if (packets.isEmpty()) return -1
+            buffer.clear()
+            joiner.write(packets, buffer)
+            return buffer.position()
         }
 
         /** Hands every ready output buffer to the sink. Returns whether any was handled. */

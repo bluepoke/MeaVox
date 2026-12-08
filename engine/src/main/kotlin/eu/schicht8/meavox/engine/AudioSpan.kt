@@ -60,6 +60,13 @@ internal data class AudioSpan(val skip: Long, val frames: Long) {
             return if (frames == UNKNOWN) null else AudioSpan(skip, frames)
         }
 
+        /** Whether [file] is an encoded stem, its span known or not. */
+        fun hasPlaceIn(file: File): Boolean = try {
+            RandomAccessFile(file, "r").use(::payloadOf) != null
+        } catch (_: IOException) {
+            false
+        }
+
         private fun payload(skip: Long, frames: Long): ByteArray =
             ByteBuffer.allocate(PAYLOAD_BYTES).putLong(skip).putLong(frames).putLong(MAGIC).array()
 

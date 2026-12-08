@@ -69,7 +69,10 @@ object LossyFiles {
         private var framesQueued = 0L
         private var firstTimeUs = 0L
         private var lastTimeUs = -1L
-        private var pcm = ShortArray(0)
+
+        /** The input buffer being filled, negative without one, and the samples in it. */
+        private var input = -1
+        private var inputSamples = 0
         private var finished = false
         private var closed = false
 
@@ -88,6 +91,8 @@ object LossyFiles {
                 val bitrates = codec.codecInfo.getCapabilitiesForType(mime).audioCapabilities?.bitrateRange
                 val mediaFormat = MediaFormat.createAudioFormat(mime, sampleRate, channels).apply {
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrates?.clamp(bitrate) ?: bitrate)
+                    // About a second at a time: each buffer costs a round trip to the encoder (see PacketJoiner).
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, BYTES_PER_SAMPLE * channels * sampleRate)
                     if (format == StemFormat.Aac) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 }
                 codec.configure(mediaFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
@@ -102,24 +107,29 @@ object LossyFiles {
 
         /** Samples beyond ±1 are clipped. The encoders take 16 bits. */
         fun write(interleaved: FloatArray, frames: Int) {
-            val samples = frames * channels
-            if (pcm.size < samples) pcm = ShortArray(samples)
-            for (i in 0 until samples) pcm[i] = (interleaved[i].coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
             var at = 0
-            while (at < samples) {
-                val index = awaitInput()
-                val buffer = codec.getInputBuffer(index)!!.order(ByteOrder.nativeOrder())
-                val n = minOf(samples - at, buffer.remaining() / (2 * channels) * channels)
-                buffer.asShortBuffer().put(pcm, at, n)
-                codec.queueInputBuffer(index, 0, 2 * n, timeUs(), 0)
-                framesQueued += n / channels
-                at += n
-                drain(untilEnd = false)
+            while (at < frames * channels) {
+                if (input < 0) input = awaitInput()
+                val buffer = codec.getInputBuffer(input)!!.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val capacity = buffer.capacity() / channels * channels
+                val end = minOf(frames * channels, at + capacity - inputSamples)
+                while (at < end) buffer.put(inputSamples++, (interleaved[at++].coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+                if (inputSamples == capacity) queueInput()
             }
         }
 
+        private fun queueInput() {
+            codec.queueInputBuffer(input, 0, BYTES_PER_SAMPLE * inputSamples, timeUs(), 0)
+            framesQueued += inputSamples / channels
+            input = -1
+            inputSamples = 0
+            drain(untilEnd = false)
+        }
+
         fun finish() {
-            codec.queueInputBuffer(awaitInput(), 0, 0, timeUs(), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            if (inputSamples > 0) queueInput()
+            val end = if (input >= 0) input else awaitInput()
+            codec.queueInputBuffer(end, 0, 0, timeUs(), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             drain(untilEnd = true)
             if (track < 0) throw IOException("the encoder gave nothing for $file")
             muxer.stop()
@@ -189,6 +199,7 @@ object LossyFiles {
     }
 
     private const val TIMEOUT_US = 10_000L
+    private const val BYTES_PER_SAMPLE = 2
     private const val STALLED_NANOS = 30_000_000_000L
 
     private val LOSSY = setOf(

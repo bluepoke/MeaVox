@@ -34,7 +34,7 @@ class ModelSeparator(
     private val decoder: PcmDecoder,
     private val flac: FlacCodec,
     private val lossy: LossyCodec,
-    /** A stem that should have been compressed stays FLAC, for this reason; for the log. */
+    /** A stem that should have been compressed stays FLAC, for this reason; for the log. Called on any thread. */
     private val onKeptAsFlac: (why: String, cause: Exception) -> Unit = { _, _ -> },
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Separator {

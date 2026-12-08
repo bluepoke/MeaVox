@@ -11,6 +11,10 @@ import eu.schicht8.meavox.separation.audio.StreamingResampler
 import java.io.File
 import java.io.IOException
 import java.util.Properties
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * One Separation of a file, checkpointed per segment (ADR 15). Blocking.
@@ -187,10 +191,17 @@ internal class CheckpointedSeparation(
     private fun storeStems(separated: Separated) {
         val encoding = compression.encodingFor(original, separated.sampleRate)
         // Both are made ready before either is stored: a Mix takes the stems as there once one of them is.
-        val ready = stems.mapIndexed { index, stem ->
+        // And at once: on a Galaxy Tab S6 Lite two take hardly longer than one.
+        val progress = FloatArray(stems.size)
+        val ready = inParallel(stems) { index, stem ->
             val compressed = encoding?.let { (format, bitrate) ->
                 val part = File(checkpoint, stem.stored(format).name + PART)
-                val done = compression.compress(stem.flac, separated.frames, part, format, bitrate) { onCompressing((index + it) / stems.size) }
+                val done = compression.compress(stem.flac, separated.frames, part, format, bitrate) {
+                    synchronized(progress) {
+                        progress[index] = it
+                        onCompressing(progress.sum() / stems.size)
+                    }
+                }
                 if (done) format to part else null
             }
             compressed ?: (StemFormat.Flac to stem.flac)
@@ -204,6 +215,30 @@ internal class CheckpointedSeparation(
             rename(file, stem.stored(format))
             // Left by an earlier run that came to another format.
             StemFormat.entries.filter { it != format }.forEach { stem.stored(it).delete() }
+        }
+    }
+
+    /**
+     * Runs [block] for each of [items] in a thread of its own. If one fails, or this thread is interrupted,
+     * the others are interrupted too. None runs any more once this returns or throws.
+     */
+    private fun <T, R> inParallel(items: List<T>, block: (Int, T) -> R): List<R> {
+        val threads = Executors.newFixedThreadPool(items.size)
+        try {
+            return items.mapIndexed { index, item -> threads.submit(Callable { block(index, item) }) }.map { it.get() }
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            threads.shutdownNow()
+            var interrupted = false
+            while (!threads.isTerminated) {
+                try {
+                    threads.awaitTermination(1, TimeUnit.MINUTES)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
         }
     }
 
