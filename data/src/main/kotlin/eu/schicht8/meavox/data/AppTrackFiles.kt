@@ -126,14 +126,18 @@ class AppTrackFiles(private val root: File) : TrackFiles {
 
     override suspend fun discardOtherDownloads(track: TrackId, keep: AudioFile) {
         withContext(Dispatchers.IO) {
-            dirOf(track).listFiles { f -> f.name.startsWith("download-") && f.path != keep.path }?.forEach { it.delete() }
+            dirOf(track).listFiles { f -> f.name.startsWith("download-") && !f.belongsTo(keep) }?.forEach { it.delete() }
         }
     }
+
+    /** Whether this is [part], or what the downloader noted about it in a file named after it. */
+    private fun File.belongsTo(part: AudioFile) = path == part.path || path.startsWith("${part.path}.")
 
     override suspend fun commitDownload(track: TrackId, part: AudioFile) = withContext(Dispatchers.IO) {
         val target = File(originalAudio(track).path)
         target.parentFile?.mkdirs()
         if (!File(part.path).renameTo(target)) throw IOException("could not move ${part.path} to $target")
+        target.parentFile?.listFiles { f -> f.belongsTo(part) }.orEmpty().forEach { it.delete() }
     }
 
     override suspend fun commitOriginalAudio(staged: StagedFile, track: TrackId) = withContext(Dispatchers.IO) {

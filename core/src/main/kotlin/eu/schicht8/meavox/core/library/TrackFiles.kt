@@ -73,7 +73,9 @@ interface TrackFiles {
 
     /**
      * Where the download of [track]'s audio stream [audioKey] collects its bytes until complete.
-     * The same key always gives the same file, so an interrupted download continues there.
+     * The same key always gives the same file, so an interrupted download continues there. What the
+     * downloader has to remember about it goes beside it, into files named like it plus a suffix: they
+     * stay as long as the part and go with it, or once it is complete.
      */
     fun downloadPart(track: TrackId, audioKey: String): AudioFile
 

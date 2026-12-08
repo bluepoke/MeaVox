@@ -6,6 +6,7 @@ import eu.schicht8.meavox.core.model.FailureKind
 import eu.schicht8.meavox.core.model.FailureReason
 import eu.schicht8.meavox.core.port.MediaDownloader
 import eu.schicht8.meavox.core.port.MediaUnavailable
+import eu.schicht8.meavox.core.port.ResolvedMedia
 
 /** Serves in-memory content and writes it into [files]' download parts, continuing after what they hold. */
 class FakeMediaDownloader(private val files: InMemoryTrackFiles) : MediaDownloader {
@@ -30,8 +31,8 @@ class FakeMediaDownloader(private val files: InMemoryTrackFiles) : MediaDownload
         content[uri] = text.encodeToByteArray()
     }
 
-    override suspend fun download(uri: String, into: AudioFile, onProgress: (Long, Long?) -> Unit) {
-        val bytes = checkNotNull(content[uri]) { "nothing served at $uri" }
+    override suspend fun download(media: ResolvedMedia, into: AudioFile, onProgress: (Long, Long?) -> Unit) {
+        val bytes = checkNotNull(content[media.audioUri]) { "nothing served at ${media.audioUri}" }
         beforeDownload()
         val done = files.partContent(into).size
         startedAt += done.toLong()

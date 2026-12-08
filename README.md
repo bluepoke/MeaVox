@@ -7,13 +7,13 @@ It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-me
 | App | Sources | Get it from |
 |---|---|---|
 | **MeaVox** (`eu.schicht8.meavox`) | your own audio and video files | Google Play (planned) |
-| **MeaVox Max** (`eu.schicht8.meavox.max`) | your own files, and YouTube and Bandcamp through NewPipeExtractor | [GitHub Releases](https://github.com/bluepoke/MeaVox/releases); F-Droid (planned) |
+| **MeaVox Max** (`eu.schicht8.meavox.max`) | your own files, and YouTube, SoundCloud and Bandcamp through NewPipeExtractor | [GitHub Releases](https://github.com/bluepoke/MeaVox/releases); F-Droid (planned) |
 
 > **Status:** v1 is finished and released as 1.0.0. What is still open is in the [issues](https://github.com/bluepoke/MeaVox/issues).
 
 ## Features
 
-- **Add songs**: import local files, or (MeaVox Max) search YouTube and Bandcamp through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) or share a link into the app.
+- **Add songs**: import local files, or (MeaVox Max) search YouTube, SoundCloud and Bandcamp through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) or share a link into the app.
 - **Vocal removal**: on-device source separation into an instrumental and a vocal stem. You choose between a fast, a medium and a high-quality model, and set which one is used by default.
 - **Sing and record**: low-latency playback and recording on one sample-accurate timeline.
 - **Real-time monitoring**: hear your own voice dry in wired or USB headphones. Not supported over Bluetooth, because its latency is too high.
@@ -43,7 +43,8 @@ Modules:
 - `coverart`: MusicBrainz in pure Kotlin: the `CoverSearch` (with the Cover Art Archive, #51) and the `RecordingLookup` that checks a song's title and artist when it is added (#52)
 - `separation`: the `Separator` in pure Kotlin: the Separation Model catalogue and its download, DSP, and chunked Separation checkpointed per segment, on ONNX Runtime (ADR 15)
 - `lyrics`: the `LyricsProvider` for LRCLIB, in pure Kotlin (ADR 6)
-- `newpipe`: the NewPipe Sources, YouTube and Bandcamp; only MeaVox Max contains it (ADR 1)
+- `downloads`: the `MediaDownloader` in pure Kotlin: a Source's audio over HTTP, as one file or from an HLS playlist, resumable (ADR 10)
+- `newpipe`: the NewPipe Sources, YouTube, SoundCloud and Bandcamp; only MeaVox Max contains it (ADR 1)
 - `updates`: the updates of MeaVox Max from GitHub Releases, in pure Kotlin; only MeaVox Max contains it (ADR 25)
 - `export`: encoders for WAV, MP3 (LAME) and M4A/AAC, their tags, and the output to `Music/MeaVox/` (ADR 8)
 - `lint-checks`: the project's own Lint checks (UI text comes from string resources, #43)

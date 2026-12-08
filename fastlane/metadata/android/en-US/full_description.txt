@@ -1,4 +1,4 @@
-MeaVox Max turns music videos into karaoke. Search YouTube and Bandcamp through NewPipeExtractor, or share a link into the app, and sing over the song. Local audio and video files can be imported too.
+MeaVox Max turns music videos into karaoke. Search YouTube, SoundCloud and Bandcamp through NewPipeExtractor, or share a link into the app, and sing over the song. Local audio and video files can be imported too.
 
 <b>Vocal removal on your device</b>: the app separates a song into an instrumental and the vocals, right on your phone or tablet. Choose a fast, a medium or a high-quality model, and which one is used by default. The models are downloaded the first time they are used.
 

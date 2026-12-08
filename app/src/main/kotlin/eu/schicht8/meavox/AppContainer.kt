@@ -50,7 +50,7 @@ import eu.schicht8.meavox.data.RoomMixRepository
 import eu.schicht8.meavox.data.RoomSettingsRepository
 import eu.schicht8.meavox.data.RoomTakeRepository
 import eu.schicht8.meavox.data.RoomTrackRepository
-import eu.schicht8.meavox.downloading.HttpMediaDownloader
+import eu.schicht8.meavox.downloads.HttpMediaDownloader
 import eu.schicht8.meavox.engine.NativeLoudnessMeter
 import eu.schicht8.meavox.engine.NativeOfflineRenderer
 import eu.schicht8.meavox.engine.OboeAudioEngine
@@ -68,6 +68,7 @@ import eu.schicht8.meavox.separating.WorkManagerPipelineJobs
 import eu.schicht8.meavox.separation.ModelSeparator
 import eu.schicht8.meavox.separation.ModelStore
 import eu.schicht8.meavox.separation.SeparationCatalogue
+import eu.schicht8.meavox.ui.search.PreviewDownloads
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,7 +164,12 @@ class AppContainer(private val context: Context) {
 
     // Network Sources (ADR 1): none in the local flavor.
     val sources: List<Source> by lazy { FlavorSources.create() }
-    val downloadTrack: DownloadTrack by lazy { DownloadTrack(trackRepository, trackFiles, sources, HttpMediaDownloader(), coverArtLoader) }
+    private val mediaDownloader = HttpMediaDownloader()
+    val downloadTrack: DownloadTrack by lazy { DownloadTrack(trackRepository, trackFiles, sources, mediaDownloader, coverArtLoader) }
+    val previewDownloads: PreviewDownloads by lazy {
+        // Left behind by previews that were playing when the process ended.
+        PreviewDownloads(File(context.cacheDir, "previews").apply { deleteRecursively() }, mediaDownloader)
+    }
     val linkImporter: LinkImporter by lazy { LinkImporter(appScope, LookUpSharedLink(sources), trackRepository, library) }
 
     // Updates from GitHub Releases (#61, ADR 25): none in the local flavor, which Google Play updates.

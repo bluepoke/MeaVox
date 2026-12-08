@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package eu.schicht8.meavox.newpipe
 
+import eu.schicht8.meavox.core.port.MediaDelivery
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.AudioTrackType
@@ -50,8 +51,37 @@ class AudioStreamChoiceTest {
     }
 
     @Test
+    fun `a Source that offers HLS only is downloaded over HLS, in the best quality`() {
+        // What SoundCloud typically offers.
+        val streams = listOf(
+            stream("aac_96k", MediaFormat.M4A, 96, delivery = DeliveryMethod.HLS),
+            stream("aac_160k", MediaFormat.M4A, 160, delivery = DeliveryMethod.HLS),
+            stream("mp3_1_0", MediaFormat.MP3, 128, delivery = DeliveryMethod.HLS),
+        )
+
+        val choice = AudioStreamChoice.best(streams)
+
+        assertEquals("aac_160k", choice?.stream?.id)
+        assertEquals(MediaDelivery.Hls, choice?.delivery)
+    }
+
+    @Test
+    fun `a plain file is preferred over HLS, and told from the same audio over HLS`() {
+        val hls = stream("mp3_1_0", MediaFormat.MP3, 128, delivery = DeliveryMethod.HLS)
+        val better = stream("aac_160k", MediaFormat.M4A, 160, delivery = DeliveryMethod.HLS)
+        val file = stream("mp3_1_0", MediaFormat.MP3, 128)
+
+        val choice = AudioStreamChoice.best(listOf(hls, better, file))
+
+        assertEquals(file, choice?.stream)
+        assertEquals(MediaDelivery.File, choice?.delivery)
+        assertNotEquals(AudioStreamChoice.best(listOf(hls))?.key, choice?.key)
+    }
+
+    @Test
     fun `no downloadable audio gives no choice`() {
-        // SoundCloud sometimes offers HLS only.
-        assertNull(AudioStreamChoice.best(listOf(stream("hls", MediaFormat.OPUS, 64, delivery = DeliveryMethod.HLS))))
+        // Segments of an Ogg file each start a stream of their own, so appending them gives no plain file.
+        assertNull(AudioStreamChoice.best(listOf(stream("opus_0_0", MediaFormat.OPUS, 64, delivery = DeliveryMethod.HLS))))
+        assertNull(AudioStreamChoice.best(listOf(stream("dash", MediaFormat.M4A, 256, delivery = DeliveryMethod.DASH))))
     }
 }

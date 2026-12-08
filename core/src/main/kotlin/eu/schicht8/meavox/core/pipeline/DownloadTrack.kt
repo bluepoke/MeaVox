@@ -65,8 +65,13 @@ class DownloadTrack(
             val part = files.downloadPart(id, media.audioKey)
             // A part of another stream (the Source changed what it offers) can't be continued.
             files.discardOtherDownloads(id, keep = part)
-            downloader.download(media.audioUri, part) { done, total ->
-                if (total != null && total > 0) progress.value = floor(done * 100f / total) / 100f
+            try {
+                downloader.download(media, part) { done, total ->
+                    if (total != null && total > 0) progress.value = floor(done * 100f / total) / 100f
+                }
+            } catch (e: MediaUnavailable) {
+                // The downloader doesn't know whose media it is.
+                throw MediaUnavailable(e.reason.copy(service = source.name), e.retryable, e)
             }
             files.commitDownload(id, part)
             null

@@ -125,7 +125,14 @@ class MainActivity : ComponentActivity() {
                         StorageRoute(container.trackStorage, SeparationCatalogue.models.associate { it.id to it.name })
                     }
                     composable(SEARCH) {
-                        SearchRoute(container.sources, container.library, container.modelChoices, container.titleSuggestions, onAdded = { nav.openTrack(it) })
+                        SearchRoute(
+                            container.sources,
+                            container.library,
+                            container.previewDownloads,
+                            container.modelChoices,
+                            container.titleSuggestions,
+                            onAdded = { nav.openTrack(it) },
+                        )
                     }
                     composable(
                         TRACK,

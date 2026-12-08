@@ -248,6 +248,7 @@ class DownloadTrackTest {
 
     private companion object {
         /** What the fake downloader fails with. */
-        val CONNECTION_BROKE = FailureReason(FailureKind.ConnectionBroke)
+        /** Names the Source, which the downloader doesn't know (ADR 21). */
+        val CONNECTION_BROKE = FailureReason(FailureKind.ConnectionBroke, service = "youtube")
     }
 }

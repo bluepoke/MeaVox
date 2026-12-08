@@ -1,4 +1,4 @@
-MeaVox Max macht aus Musikvideos Karaoke. Durchsuche YouTube und Bandcamp über NewPipeExtractor, oder teile einen Link mit der App, und sing zum Song. Lokale Audio- und Videodateien lassen sich ebenfalls importieren.
+MeaVox Max macht aus Musikvideos Karaoke. Durchsuche YouTube, SoundCloud und Bandcamp über NewPipeExtractor, oder teile einen Link mit der App, und sing zum Song. Lokale Audio- und Videodateien lassen sich ebenfalls importieren.
 
 <b>Gesangsentfernung auf deinem Gerät</b>: Die App trennt einen Song in ein Instrumental und den Gesang, direkt auf deinem Handy oder Tablet. Wähle ein schnelles, ein mittleres oder ein Modell in hoher Qualität, und welches standardmäßig verwendet wird. Die Modelle werden bei der ersten Verwendung heruntergeladen.
 

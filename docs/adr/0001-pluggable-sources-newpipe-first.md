@@ -21,3 +21,14 @@ MeaVox has to find music videos on several platforms and get their audio out. Pl
 The Play-Store-safe flavor this ADR kept possible is now an app of its own: **MeaVox** (`local` flavor, Local File Source only)
 goes to Google Play, and **MeaVox Max** (`network` flavor, with the NewPipe Sources) is distributed through F-Droid and GitHub
 Releases, as decided here. See ADR 24.
+
+## Note: SoundCloud (#30, 2026-12-08)
+- SoundCloud is a Source next to YouTube and Bandcamp, searched for tracks only. It was left out of #6 because it serves songs over
+  HLS only; the downloader now reads that (ADR 10).
+- Its search results come without IDs, so NewPipeExtractor asks for each in a request of its own. `NewPipeSource` asks for all at
+  once, and leaves out a result whose ID can't be found out.
+- **Go+ songs stay in the results**: NewPipeExtractor (0.27.1) doesn't mark them there. Their preview says that SoundCloud doesn't
+  have them available. DRM-protected streams are never offered, and an encrypted playlist is refused.
+- NewPipeExtractor hides some failed requests: it leaves out a stream whose link it couldn't ask for, or reports a busy server as an
+  answer it can't read. `NoticingDownloader` remembers how the requests went, so such a failure is retried, and a broken connection
+  doesn't lead to a stream of lower quality, for which an interrupted download would start over.

@@ -7,10 +7,11 @@ import eu.schicht8.meavox.core.model.FailureReason
 /** Downloads a Source's media stream into app storage (ADR 10). Implemented over HTTP; faked in tests. */
 interface MediaDownloader {
     /**
-     * Downloads [uri] into [into]. If [into] already holds the first bytes (an interrupted
-     * download), continues after them. [onProgress] receives the bytes done and the total, if known.
+     * Downloads the audio of [media] into [into]. If [into] already holds the start of it (an interrupted
+     * download), continues after that. [onProgress] receives how much is done and the total, if known:
+     * bytes of a file, segments of an HLS playlist.
      */
-    suspend fun download(uri: String, into: AudioFile, onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> })
+    suspend fun download(media: ResolvedMedia, into: AudioFile, onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> })
 }
 
 /**

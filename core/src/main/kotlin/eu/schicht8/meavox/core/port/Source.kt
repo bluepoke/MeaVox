@@ -47,4 +47,18 @@ data class SourceCandidate(
  * may expire; [audioKey] names the audio stream itself (format and quality), so a download
  * resumed with a freshly resolved URI can tell whether it is still the same file.
  */
-data class ResolvedMedia(val audioUri: String, val audioKey: String, val videoUri: String?)
+data class ResolvedMedia(
+    val audioUri: String,
+    val audioKey: String,
+    val videoUri: String?,
+    val audioDelivery: MediaDelivery = MediaDelivery.File,
+)
+
+/** How the audio behind [ResolvedMedia.audioUri] is served. */
+enum class MediaDelivery {
+    /** As one file. */
+    File,
+
+    /** As an HLS playlist, which names the segments the file is cut into (#30). */
+    Hls,
+}

@@ -79,7 +79,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /** Searching the network Sources, previewing a result and adding it as a Track (ADR 1). */
-class SearchViewModel(private val sources: List<Source>, private val library: Library) : ViewModel() {
+class SearchViewModel(private val sources: List<Source>, private val library: Library, previews: PreviewDownloads) : ViewModel() {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
     private val _selected = MutableStateFlow(setOfNotNull(sources.firstOrNull()?.id))
@@ -94,7 +94,7 @@ class SearchViewModel(private val sources: List<Source>, private val library: Li
     val errors: StateFlow<List<UiText>> = _errors
     private val _preview = MutableStateFlow<SourceCandidate?>(null)
     val preview: StateFlow<SourceCandidate?> = _preview
-    val player = PreviewPlayer()
+    val player = PreviewPlayer(previews, viewModelScope)
 
     fun setQuery(value: String) {
         _query.value = value
@@ -142,8 +142,8 @@ class SearchViewModel(private val sources: List<Source>, private val library: Li
         resolving = viewModelScope.launch {
             val source = sources.first { it.id == candidate.id.source }
             try {
-                val uri = source.resolve(candidate.id.sourceTrackId).audioUri
-                if (_preview.value == candidate) player.play(uri)
+                val media = source.resolve(candidate.id.sourceTrackId)
+                if (_preview.value == candidate) player.play(media)
             } catch (e: MediaUnavailable) {
                 _errors.value = listOf(UiText.of(R.string.search_failed_at, source.name, e.reason.text()))
                 player.stop()
@@ -174,8 +174,15 @@ class SearchViewModel(private val sources: List<Source>, private val library: Li
 }
 
 @Composable
-fun SearchRoute(sources: List<Source>, library: Library, choices: ModelChoices, suggestions: TitleSuggestions, onAdded: (TrackId) -> Unit) {
-    val viewModel: SearchViewModel = viewModel(factory = viewModelFactory { initializer { SearchViewModel(sources, library) } })
+fun SearchRoute(
+    sources: List<Source>,
+    library: Library,
+    previews: PreviewDownloads,
+    choices: ModelChoices,
+    suggestions: TitleSuggestions,
+    onAdded: (TrackId) -> Unit,
+) {
+    val viewModel: SearchViewModel = viewModel(factory = viewModelFactory { initializer { SearchViewModel(sources, library, previews) } })
     val query by viewModel.query.collectAsStateWithLifecycle()
     val selected by viewModel.selected.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()

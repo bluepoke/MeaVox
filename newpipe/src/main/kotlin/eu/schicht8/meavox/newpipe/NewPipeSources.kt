@@ -13,10 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.util.Locale
 
-/**
- * The network Sources of the app (network flavor only, ADR 1): YouTube and Bandcamp. SoundCloud
- * is left out for now: it serves songs only over HLS, which the downloader doesn't handle yet.
- */
+/** The network Sources of the app (network flavor only, ADR 1): YouTube, SoundCloud and Bandcamp. */
 object NewPipeSources {
     @Volatile private var initialised = false
 
@@ -24,12 +21,13 @@ object NewPipeSources {
     fun create(locale: Locale = Locale.getDefault()): List<NewPipeSource> {
         synchronized(this) {
             if (!initialised) {
-                NewPipe.init(NewPipeHttpClient, Localization.fromLocale(locale), ContentCountry(locale.country.ifEmpty { "US" }))
+                NewPipe.init(NoticingDownloader(NewPipeHttpClient), Localization.fromLocale(locale), ContentCountry(locale.country.ifEmpty { "US" }))
                 initialised = true
             }
         }
         return listOf(
             NewPipeSource(ServiceList.YouTube, SourceId("youtube"), "YouTube", contentFilter = "videos"),
+            NewPipeSource(ServiceList.SoundCloud, SourceId("soundcloud"), "SoundCloud", contentFilter = "tracks", asksForStream = { "/media/" in it }),
             // Bandcamp has no search filters; its non-track results are dropped by NewPipeSource.
             NewPipeSource(ServiceList.Bandcamp, SourceId("bandcamp"), "Bandcamp", contentFilter = null),
         )

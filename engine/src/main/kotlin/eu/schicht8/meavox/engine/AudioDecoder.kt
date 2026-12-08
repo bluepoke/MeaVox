@@ -148,7 +148,8 @@ object AudioDecoder {
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             val mime = format.getString(MediaFormat.KEY_MIME)!!
-            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+            val statedUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+            val durationUs = SegmentIndexes.durationUs(file) ?: statedUs
             requestedPcmEncoding(mime)?.let { format.setInteger(MediaFormat.KEY_PCM_ENCODING, it) }
             val joiner = joinerFor(file, format)
             if (joiner is PacketJoiner.Adts) format.setInteger(MediaFormat.KEY_IS_ADTS, 1)

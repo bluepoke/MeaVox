@@ -178,6 +178,7 @@ dependencies {
     implementation(project(":separation"))
     implementation(project(":lyrics"))
     implementation(project(":coverart"))
+    implementation(project(":downloads"))
     // ADR 1: the NewPipe Sources ship in the network flavor only.
     "networkImplementation"(project(":newpipe"))
     // ADR 25: only MeaVox Max updates itself.

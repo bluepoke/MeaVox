@@ -36,6 +36,18 @@ it, in the fields the user hasn't edited and only while the title is untouched, 
 case, accents and punctuation; without an artist, only when every match of that title has the same artist). Offline or without such a
 match the cleaned suggestion stays, and adding never waits for MusicBrainz (only, for a file, for its tags). Adding with the suggestion stays one tap.
 
+## Note: downloading over HLS (#30, 2026-12-08)
+- A Source says whether its audio is one file or an **HLS playlist** (`MediaDelivery`). HLS is only chosen where there is no file, and
+  only for M4A and MP3, whose segments make up one file when appended. That file is the Original Audio, not re-encoded (ADR 8).
+- A download continues with the **next missing segment**. How many segments the part holds, and up to which byte, is kept in a file
+  beside it, because the sizes of the segments aren't in the playlist. Newly resolved links don't matter to it; a playlist cut
+  into other segments starts over. Playlists that are encrypted, still running or made of byte ranges are refused.
+- **Length.** Each of SoundCloud's segments has an index (`sidx`) of only itself, and Android's MP4 extractor can take the first for
+  that of the whole file: on a Galaxy Tab S6 Lite `MediaPlayer` states 10 s for a song of 35 s (MediaExtractor is right there). The
+  Audio Engine makes room for the stated length, so `AudioDecoder` adds up all the indexes itself.
+- **Preview.** `MediaPlayer` doesn't play HLS playlists with MP4 segments (it never fetches the init segment, error −1007). The preview
+  downloads the song to the cache and plays it from there while it still arrives, at most 4 MB ahead.
+
 ## Consequences
 - Pipeline steps must be idempotent and keyed by Track ID (and Separation Model).
 - The pipeline state is persisted in Room and is the single source of truth for the UI.

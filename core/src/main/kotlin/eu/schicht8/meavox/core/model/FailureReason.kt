@@ -75,9 +75,9 @@ enum class FailureKind {
     /** The device ran out of memory. */
     OutOfMemory,
 
-    // Lyrics.
+    // Anything asked of a service.
 
-    /** The Lyrics provider (or the cover search, #51, or GitHub, #61) sent an answer that can't be read. */
+    /** The Lyrics provider (or the cover search, #51, GitHub, #61, or a Source's HLS playlist, #30) sent an answer that can't be read. */
     AnswerUnreadable,
 
     /** Anything else; [FailureReason.detail] says what, as the error put it. Also a reason stored before #43. */
