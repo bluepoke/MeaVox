@@ -31,11 +31,12 @@ class FakeMediaDownloader(private val files: InMemoryTrackFiles) : MediaDownload
         content[uri] = text.encodeToByteArray()
     }
 
-    override suspend fun download(media: ResolvedMedia, into: AudioFile, onProgress: (Long, Long?) -> Unit) {
+    override suspend fun download(media: ResolvedMedia, into: AudioFile, beforeRequest: () -> Unit, onProgress: (Long, Long?) -> Unit) {
         val bytes = checkNotNull(content[media.audioUri]) { "nothing served at ${media.audioUri}" }
         beforeDownload()
         val done = files.partContent(into).size
         startedAt += done.toLong()
+        beforeRequest()
         failAfterBytes?.let { limit ->
             files.appendToPart(into, bytes.copyOfRange(done, maxOf(done, minOf(limit, bytes.size))))
             for (bytesDone in progressSteps.orEmpty()) onProgress(bytesDone, bytes.size.toLong())

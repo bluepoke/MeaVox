@@ -9,9 +9,15 @@ interface MediaDownloader {
     /**
      * Downloads the audio of [media] into [into]. If [into] already holds the start of it (an interrupted
      * download), continues after that. [onProgress] receives how much is done and the total, if known:
-     * bytes of a file, segments of an HLS playlist.
+     * bytes of a file, segments of an HLS playlist. [beforeRequest] runs before each piece of the audio is asked
+     * for, when no connection is open, and may block to hold the download.
      */
-    suspend fun download(media: ResolvedMedia, into: AudioFile, onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> })
+    suspend fun download(
+        media: ResolvedMedia,
+        into: AudioFile,
+        beforeRequest: () -> Unit = {},
+        onProgress: (done: Long, total: Long?) -> Unit = { _, _ -> },
+    )
 }
 
 /**

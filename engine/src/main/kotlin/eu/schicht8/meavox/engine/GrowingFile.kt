@@ -10,9 +10,8 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * A [file] that `MediaPlayer` plays while it is still being written, for the preview of a song that comes over
- * HLS (#30): the platform's own HLS player doesn't read playlists of MP4 segments, but plays the same segments
- * appended. Whoever writes the file says when it is [complete] or [failed].
+ * A [file] that `MediaPlayer` plays while it is still being written, for the preview of a song being downloaded
+ * (#30, #62). Whoever writes the file says when it is [complete] or [failed].
  */
 class GrowingFile(private val file: File) : MediaDataSource() {
     private enum class State { Growing, Complete, Failed, Closed }

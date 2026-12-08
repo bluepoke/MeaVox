@@ -17,7 +17,7 @@ import java.net.URI
 internal class HlsDownload(private val uri: String, private val file: File) {
     private val notes = File("${file.path}.segments")
 
-    fun run(onProgress: (Long, Long?) -> Unit) {
+    fun run(beforeRequest: () -> Unit, onProgress: (Long, Long?) -> Unit) {
         val playlist = mediaPlaylist()
         val total = playlist.segments.size.toLong()
         var progress = Progress.read(notes)?.takeIf { it.cut == playlist.cut && it.bytes <= file.length() } ?: Progress(playlist.cut, 0, 0)
@@ -26,6 +26,7 @@ internal class HlsDownload(private val uri: String, private val file: File) {
         RandomAccessFile(file, "rw").use { it.setLength(progress.bytes) }
         onProgress(progress.segments.toLong(), total)
         for (segment in playlist.segments.drop(progress.segments)) {
+            beforeRequest()
             append(segment)
             progress = Progress(playlist.cut, progress.segments + 1, file.length())
             progress.write(notes)

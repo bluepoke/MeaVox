@@ -12,7 +12,7 @@ class FakeMediaServer : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     private val files = mutableMapOf<String, ByteArray>()
     private val refusals = mutableMapOf<String, Int>()
-    private val brokenOff = mutableSetOf<String>()
+    private val brokenOff = mutableMapOf<String, Int>()
 
     /** The paths asked for, in order. */
     val requests = mutableListOf<String>()
@@ -40,9 +40,9 @@ class FakeMediaServer : AutoCloseable {
         refusals[path] = status
     }
 
-    /** Sends only the first half of [path], then closes the connection, until [recover]. */
-    fun breakOff(path: String) {
-        brokenOff += path
+    /** Sends only the first half of what is asked of [path], then closes the connection, [times] times or until [recover]. */
+    fun breakOff(path: String, times: Int = Int.MAX_VALUE) {
+        brokenOff[path] = times
     }
 
     fun recover() {
@@ -66,7 +66,9 @@ class FakeMediaServer : AutoCloseable {
         if (range != null) exchange.responseHeaders["Content-Range"] = "bytes $from-$to/${file.size}"
         val size = to - from + 1
         exchange.sendResponseHeaders(if (range != null) 206 else 200, size.toLong())
-        exchange.responseBody.write(file, from, if (path in brokenOff) size / 2 else size)
+        val breaks = brokenOff[path] ?: 0
+        if (breaks > 0) brokenOff[path] = breaks - 1
+        exchange.responseBody.write(file, from, if (breaks > 0) size / 2 else size)
         exchange.responseBody.flush()
     }
 

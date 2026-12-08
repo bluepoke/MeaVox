@@ -48,6 +48,15 @@ match the cleaned suggestion stays, and adding never waits for MusicBrainz (only
 - **Preview.** `MediaPlayer` doesn't play HLS playlists with MP4 segments (it never fetches the init segment, error −1007). The preview
   downloads the song to the cache and plays it from there while it still arrives, at most 4 MB ahead.
 
+## Note: previews of all network Sources play while they download (#62, 2026-12-08)
+- YouTube throttles a request without a `Range` header to about 30 KB/s, and `MediaPlayer` asks for a URL that way: on a Galaxy Tab S6
+  Lite a preview took 7.4 s to play. Every preview is now downloaded into the cache and played from there meanwhile, as HLS songs were
+  since #30, which takes about 1 s.
+- The download is held once it is 4 MB ahead of the player, and only **between two requests** (byte ranges of 1 MiB, or segments), so a
+  paused preview keeps no connection open.
+- `MediaPlayer` reconnected by itself. Instead, a preview's download is tried again where it stopped, and given up after five tries in
+  a row that got nothing further (about 15 s without a connection). The Track Pipeline's download doesn't do that: its job runs again later.
+
 ## Consequences
 - Pipeline steps must be idempotent and keyed by Track ID (and Separation Model).
 - The pipeline state is persisted in Room and is the single source of truth for the UI.

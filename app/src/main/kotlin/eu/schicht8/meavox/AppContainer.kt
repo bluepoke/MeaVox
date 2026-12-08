@@ -51,6 +51,7 @@ import eu.schicht8.meavox.data.RoomSettingsRepository
 import eu.schicht8.meavox.data.RoomTakeRepository
 import eu.schicht8.meavox.data.RoomTrackRepository
 import eu.schicht8.meavox.downloads.HttpMediaDownloader
+import eu.schicht8.meavox.downloads.RetryingMediaDownloader
 import eu.schicht8.meavox.engine.NativeLoudnessMeter
 import eu.schicht8.meavox.engine.NativeOfflineRenderer
 import eu.schicht8.meavox.engine.OboeAudioEngine
@@ -168,7 +169,7 @@ class AppContainer(private val context: Context) {
     val downloadTrack: DownloadTrack by lazy { DownloadTrack(trackRepository, trackFiles, sources, mediaDownloader, coverArtLoader) }
     val previewDownloads: PreviewDownloads by lazy {
         // Left behind by previews that were playing when the process ended.
-        PreviewDownloads(File(context.cacheDir, "previews").apply { deleteRecursively() }, mediaDownloader)
+        PreviewDownloads(File(context.cacheDir, "previews").apply { deleteRecursively() }, RetryingMediaDownloader(mediaDownloader))
     }
     val linkImporter: LinkImporter by lazy { LinkImporter(appScope, LookUpSharedLink(sources), trackRepository, library) }
 

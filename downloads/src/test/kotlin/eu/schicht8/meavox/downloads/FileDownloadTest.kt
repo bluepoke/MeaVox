@@ -27,7 +27,9 @@ class FileDownloadTest {
     @AfterEach
     fun stop() = server.close()
 
-    private suspend fun download() = HttpMediaDownloader().download(ResolvedMedia(server.urlOf("/song"), "WEBMA_OPUS-160-251", videoUri = null), AudioFile(part.path))
+    private val media by lazy { ResolvedMedia(server.urlOf("/song"), "WEBMA_OPUS-160-251", videoUri = null) }
+
+    private suspend fun download() = HttpMediaDownloader().download(media, AudioFile(part.path))
 
     @Test
     fun `a file arrives whole, over several requests`() = runTest {
@@ -61,5 +63,16 @@ class FileDownloadTest {
         assertEquals(FailureKind.LinkExpired, expired.reason.kind)
         assertTrue(expired.retryable)
         assertEquals("01234", part.readText())
+    }
+
+    @Test
+    fun `the download can be held between two requests, not within one`() = runTest {
+        server.serve("/song", song)
+        val held = mutableListOf<Pair<Int, Long>>()
+
+        HttpMediaDownloader().download(media, AudioFile(part.path), beforeRequest = { held += server.requests.size to part.length() })
+
+        // Requests made and bytes there, each time: every request before was answered in full.
+        assertEquals(listOf(0 to 0L, 1 to 1_048_576L), held)
     }
 }

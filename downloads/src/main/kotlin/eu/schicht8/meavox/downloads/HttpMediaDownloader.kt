@@ -21,23 +21,29 @@ import kotlinx.coroutines.runInterruptible
  * request. An HLS playlist is fetched segment by segment, see [HlsDownload].
  */
 class HttpMediaDownloader : MediaDownloader {
-    override suspend fun download(media: ResolvedMedia, into: AudioFile, onProgress: (Long, Long?) -> Unit): Unit = runInterruptible(Dispatchers.IO) {
+    override suspend fun download(
+        media: ResolvedMedia,
+        into: AudioFile,
+        beforeRequest: () -> Unit,
+        onProgress: (Long, Long?) -> Unit,
+    ): Unit = runInterruptible(Dispatchers.IO) {
         val file = File(into.path)
         file.parentFile?.mkdirs()
         try {
             when (media.audioDelivery) {
-                MediaDelivery.File -> downloadFile(media.audioUri, file, onProgress)
-                MediaDelivery.Hls -> HlsDownload(media.audioUri, file).run(onProgress)
+                MediaDelivery.File -> downloadFile(media.audioUri, file, beforeRequest, onProgress)
+                MediaDelivery.Hls -> HlsDownload(media.audioUri, file).run(beforeRequest, onProgress)
             }
         } catch (e: IOException) {
             throw MediaUnavailable(FailureReason(FailureKind.ConnectionBroke, e.message), retryable = true, e)
         }
     }
 
-    private fun downloadFile(uri: String, file: File, onProgress: (Long, Long?) -> Unit) {
+    private fun downloadFile(uri: String, file: File, beforeRequest: () -> Unit, onProgress: (Long, Long?) -> Unit) {
         var done = file.length()
         var total: Long? = null
         while (total == null || done < total) {
+            beforeRequest()
             val connection = connect(URI(uri))
             try {
                 connection.setRequestProperty("Range", "bytes=$done-${done + BLOCK - 1}")

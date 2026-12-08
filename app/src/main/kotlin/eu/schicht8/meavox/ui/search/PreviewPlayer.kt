@@ -4,7 +4,6 @@ package eu.schicht8.meavox.ui.search
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import eu.schicht8.meavox.core.model.AudioFile
-import eu.schicht8.meavox.core.port.MediaDelivery
 import eu.schicht8.meavox.core.port.MediaDownloader
 import eu.schicht8.meavox.core.port.ResolvedMedia
 import eu.schicht8.meavox.engine.GrowingFile
@@ -18,7 +17,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-/** Downloads HLS songs through [downloader] while their preview plays, each into a directory of its own in [folder]. */
+/** Downloads songs through [downloader] while their preview plays, each into a directory of its own in [folder]. */
 class PreviewDownloads(private val folder: File, private val downloader: MediaDownloader) {
     /** One song being downloaded; [close] ends that and deletes it. */
     class Running(val file: GrowingFile, private val job: Job) : AutoCloseable {
@@ -34,7 +33,7 @@ class PreviewDownloads(private val folder: File, private val downloader: MediaDo
         val growing = GrowingFile(audio)
         val job = scope.launch {
             try {
-                downloader.download(media, AudioFile(audio.path)) { _, _ -> growing.awaitDemand() }
+                downloader.download(media, AudioFile(audio.path), beforeRequest = { growing.awaitDemand() })
                 growing.complete()
             } catch (e: CancellationException) {
                 throw e
@@ -50,8 +49,9 @@ class PreviewDownloads(private val folder: File, private val downloader: MediaDo
 
 /**
  * Streams a search result's audio for a quick listen before it is added. Plain `MediaPlayer`, apart
- * from the Audio Engine, which only plays stored files. An HLS song (#30) is downloaded meanwhile, in [scope],
- * see [GrowingFile].
+ * from the Audio Engine, which only plays stored files. The song is downloaded meanwhile, in [scope], and
+ * played from a [GrowingFile]: `MediaPlayer` can't read SoundCloud's playlists (#30), and YouTube throttles the
+ * way it asks for a file (#62).
  */
 class PreviewPlayer(private val downloads: PreviewDownloads, private val scope: CoroutineScope) {
     enum class State { Idle, Loading, Playing, Paused, Failed }
@@ -76,10 +76,7 @@ class PreviewPlayer(private val downloads: PreviewDownloads, private val scope: 
                 true
             }
             try {
-                when (media.audioDelivery) {
-                    MediaDelivery.File -> setDataSource(media.audioUri)
-                    MediaDelivery.Hls -> setDataSource(downloads.start(media, scope).also { download = it }.file)
-                }
+                setDataSource(downloads.start(media, scope).also { download = it }.file)
                 prepareAsync()
             } catch (e: Exception) {
                 _state.value = State.Failed

@@ -31,7 +31,7 @@ class HlsDownloadTest {
     private fun hls(path: String) = ResolvedMedia(server.urlOf(path), "M4A-160-aac_160k", videoUri = null, audioDelivery = MediaDelivery.Hls)
 
     private suspend fun download(path: String = "/song/playlist.m3u8", onProgress: (Long, Long?) -> Unit = { _, _ -> }) =
-        HttpMediaDownloader().download(hls(path), AudioFile(part.path), onProgress)
+        HttpMediaDownloader().download(hls(path), AudioFile(part.path), onProgress = onProgress)
 
     private suspend fun failure(path: String = "/song/playlist.m3u8"): MediaUnavailable = assertFailsWith { download(path) }
 
@@ -223,5 +223,15 @@ class HlsDownloadTest {
                 assertTrue(unreadable.retryable)
             }
         }
+    }
+
+    @Test
+    fun `the download can be held between two segments`() = runTest {
+        serveSong()
+        val held = mutableListOf<String>()
+
+        HttpMediaDownloader().download(hls("/song/playlist.m3u8"), AudioFile(part.path), beforeRequest = { held += part.readText() })
+
+        assertEquals(listOf("", "[init]", "[init][one]", "[init][one][two]"), held)
     }
 }

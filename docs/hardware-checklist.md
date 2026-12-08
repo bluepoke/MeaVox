@@ -191,6 +191,16 @@ Prerequisites: MeaVox Max on a Galaxy Tab S6 Lite and on a Pixel (Android's own 
 5. **Interrupted.** Turn on airplane mode during a download, and turn it off again: it continues from where it stopped, not from 0 %. The same after `adb shell am force-stop eu.schicht8.meavox.max` and opening the app again.
 6. **Link.** Share a song from the SoundCloud app (an `on.soundcloud.com` link) into MeaVox Max: the Track is added. A link to a Go+ song says that it isn't available.
 
+## Previews of YouTube, Bandcamp and SoundCloud (#62)
+
+Prerequisites: MeaVox Max on a slow device (Galaxy Tab S6 Lite).
+
+1. **Automated.** `GrowingFileTest` passes in `./gradlew :engine:connectedDebugAndroidTest`: M4A, WebM Opus and MP3 play while they arrive.
+2. **Start.** Tap a result of each Source: it plays within about 3 s, the time to resolve the song included.
+3. **Pause.** Pause a YouTube preview after some seconds, wait 5 minutes and play on: it plays to the end of the song.
+4. **Close.** Close a preview while it loads, and one that plays: the sheet closes at once, and `cache/previews` in the app's data holds nothing afterwards. Tap several results quickly one after the other: only the last one plays.
+5. **Connection.** Turn on airplane mode for about 5 seconds while a preview of a long song (over 10 minutes) plays: it plays on to the end. Leave it on: the preview ends once what was loaded has played, and the app works on.
+
 ## Updating MeaVox Max from one release to the next (#61)
 
 Prerequisites: MeaVox Max installed from GitHub Releases in a version that updates itself (a debug build doesn't offer updates, ADR 25), a newer release published, a Track with a kept Take, and a second Track to separate.
