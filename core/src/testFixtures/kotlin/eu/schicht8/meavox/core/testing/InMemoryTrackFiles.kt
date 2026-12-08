@@ -9,6 +9,7 @@ import eu.schicht8.meavox.core.model.CoverArt
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.model.TakeId
 import eu.schicht8.meavox.core.model.TrackId
+import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.core.port.Stems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,6 +58,8 @@ class InMemoryTrackFiles : TrackFiles {
     fun originalAudioContent(track: TrackId): ByteArray? = originals[track]
 
     override fun originalAudio(track: TrackId) = AudioFile("/mem/${track.key}/original")
+
+    override fun stemLocation(track: TrackId, model: SeparationModelId) = StemLocation(AppDirectory("/mem/${track.key}/${model.value}"))
 
     override fun stems(track: TrackId, model: SeparationModelId) = Stems(
         instrumental = AudioFile("/mem/${track.key}/${model.value}/instrumental"),

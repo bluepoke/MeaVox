@@ -6,14 +6,14 @@ import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.port.SeparationProgress
 import eu.schicht8.meavox.core.port.Separator
-import eu.schicht8.meavox.core.port.Stems
+import eu.schicht8.meavox.core.port.StemLocation
 
 /** Records Separation requests, reports [progress], and fails on demand. Writes no files. */
 class FakeSeparator : Separator {
     data class Request(
         val originalAudio: AudioFile,
         val model: SeparationModelId,
-        val into: Stems,
+        val into: StemLocation,
         val checkpoint: AppDirectory,
     )
 
@@ -32,7 +32,7 @@ class FakeSeparator : Separator {
     override suspend fun separate(
         originalAudio: AudioFile,
         model: SeparationModelId,
-        into: Stems,
+        into: StemLocation,
         checkpoint: AppDirectory,
         onProgress: (SeparationProgress) -> Unit,
     ) {

@@ -1,6 +1,6 @@
 # 15. Separation Model catalogue after the separation spike
 
-- Status: Accepted (amends ADR 3), amended by [ADR 19](0019-three-separation-models-and-default-model.md) (UVR MDX-Net Karaoke as Medium, pre-selected Default Separation Model) and [ADR 24](0024-two-apps-meavox-and-meavox-max.md) (all three models in the first release, Fast hosted by the project)
+- Status: Accepted (amends ADR 3), amended by [ADR 19](0019-three-separation-models-and-default-model.md) (UVR MDX-Net Karaoke as Medium, pre-selected Default Separation Model), [ADR 24](0024-two-apps-meavox-and-meavox-max.md) (all three models in the first release, Fast hosted by the project) and [ADR 26](0026-stems-compressed-when-the-original-is-lossy.md) (stems of lossy Original Audio compressed)
 - Date: 2026-11-17
 
 ## Context

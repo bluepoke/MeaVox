@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package eu.schicht8.meavox.separation
 
+import eu.schicht8.meavox.core.port.StemFormat
+import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.separation.audio.FlacCodec
 import eu.schicht8.meavox.separation.audio.FrameSink
 import eu.schicht8.meavox.separation.audio.PcmDecoder
@@ -18,33 +20,45 @@ import java.util.Properties
  *    FLAC (Instrumental L, R, Vocal Stem L, R). A run that finds stored segments decodes the input
  *    again but only separates from the first missing segment.
  * 2. Once every segment is stored, the segments are resampled back to the Original Audio's rate
- *    and written as the two stereo FLAC stems, exactly as long as the Original Audio.
+ *    and written to [checkpoint] as the two stereo FLAC stems, exactly as long as the Original Audio.
+ * 3. The stems are stored [into] their final place: compressed if the Original Audio is lossy and that
+ *    works out ([StemCompression]), else the FLAC files themselves. Then [checkpoint] is removed.
  *
- * The stems are written next to their final names and renamed into place; then [checkpoint] is
- * removed. Killing the process at any point loses at most one segment's work.
+ * A stem is in its final place only once complete. Killing the process at any point loses at most one
+ * segment's work, or that of step 2 or 3.
  */
 internal class CheckpointedSeparation(
     private val original: File,
     private val model: SeparationModel,
     private val modelDir: File,
-    private val instrumental: File,
-    private val vocalStem: File,
+    private val into: StemLocation,
     private val checkpoint: File,
     private val decoder: PcmDecoder,
     private val flac: FlacCodec,
-    /** Fraction of the whole Separation done, 0..1. */
+    private val compression: StemCompression,
+    /** Fraction of steps 1 and 2 done, 0..1. */
     private val onProgress: (Float) -> Unit,
+    /** Fraction of the compressing done, 0..1; not called if the stems stay FLAC. */
+    private val onCompressing: (Float) -> Unit,
 ) {
+    /** A stem as step 2 leaves it in the checkpoint, and where step 3 stores it. */
+    private class Stem(val flac: File, val stored: (StemFormat) -> File)
+
+    private val instrumental = Stem(File(checkpoint, "instrumental.flac")) { File(into.instrumental(it).path) }
+    private val vocalStem = Stem(File(checkpoint, "vocals.flac")) { File(into.vocalStem(it).path) }
+    private val stems = listOf(instrumental, vocalStem)
+
     /** What step 1 found out about the Original Audio; stored once every segment is. */
     private class Separated(val frames: Long, val sampleRate: Int, val modelRate: Int, val segments: Int)
 
     fun run() {
-        // A run that died after renaming both stems but before removing the checkpoint.
-        if (!checkpoint.exists() && instrumental.isFile && vocalStem.isFile) return
+        // A run that died after storing both stems and removing the checkpoint.
+        if (!checkpoint.exists() && stems.all { stem -> StemFormat.entries.any { stem.stored(it).isFile } }) return
         val separated = readSeparated() ?: separateSegments()
-        writeStems(separated)
-        checkpoint.deleteRecursively()
+        if (!stems.all { it.flac.isFile }) writeStems(separated)
         onProgress(1f)
+        storeStems(separated)
+        checkpoint.deleteRecursively()
     }
 
     private fun separateSegments(): Separated = model.open(modelDir).use { separator ->
@@ -127,10 +141,8 @@ internal class CheckpointedSeparation(
     }
 
     private fun writeStems(separated: Separated) {
-        instrumental.parentFile?.mkdirs()
-        vocalStem.parentFile?.mkdirs()
-        val instrumentalPart = File(instrumental.path + PART)
-        val vocalStemPart = File(vocalStem.path + PART)
+        val instrumentalPart = File(instrumental.flac.path + PART)
+        val vocalStemPart = File(vocalStem.flac.path + PART)
         flac.writer(instrumentalPart, 2, separated.sampleRate).use { inst ->
             flac.writer(vocalStemPart, 2, separated.sampleRate).use { voc ->
                 val a = FloatArray(BLOCK * 2)
@@ -168,8 +180,31 @@ internal class CheckpointedSeparation(
                 voc.finish()
             }
         }
-        rename(instrumentalPart, instrumental)
-        rename(vocalStemPart, vocalStem)
+        rename(instrumentalPart, instrumental.flac)
+        rename(vocalStemPart, vocalStem.flac)
+    }
+
+    private fun storeStems(separated: Separated) {
+        val encoding = compression.encodingFor(original, separated.sampleRate)
+        // Both are made ready before either is stored: a Mix takes the stems as there once one of them is.
+        val ready = stems.mapIndexed { index, stem ->
+            val compressed = encoding?.let { (format, bitrate) ->
+                val part = File(checkpoint, stem.stored(format).name + PART)
+                val done = compression.compress(stem.flac, separated.frames, part, format, bitrate) { onCompressing((index + it) / stems.size) }
+                if (done) format to part else null
+            }
+            compressed ?: (StemFormat.Flac to stem.flac)
+        }
+        val directory = File(into.directory.path)
+        directory.mkdirs()
+        // Versions before ADR 26 wrote the stems there, and may have been killed meanwhile.
+        directory.listFiles { f -> f.name.endsWith(PART) }?.forEach { it.delete() }
+        for ((stem, made) in stems zip ready) {
+            val (format, file) = made
+            rename(file, stem.stored(format))
+            // Left by an earlier run that came to another format.
+            StemFormat.entries.filter { it != format }.forEach { stem.stored(it).delete() }
+        }
     }
 
     private fun readSeparated(): Separated? {

@@ -566,8 +566,8 @@ class OboeAudioEngine(context: Context) : AudioEngine {
      * without decoding, if it doesn't fit it.
      */
     private suspend fun decodeGuide(file: AudioFile, load: Long, onDecodedMs: (Long) -> Unit): Boolean =
-        // The stems are FLAC; read exactly as the Offline Render reads them.
-        FlacFiles.reader(File(file.path)).use { reader ->
+        // Read exactly as the Offline Render reads it.
+        AudioDecoder.reader(File(file.path)).use { reader ->
             if (!NativePlayback.beginGuideLoad(handle, load, reader.channels, reader.sampleRate)) return false
             val block = FloatArray(GUIDE_BLOCK_FRAMES * reader.channels)
             var decoded = 0L

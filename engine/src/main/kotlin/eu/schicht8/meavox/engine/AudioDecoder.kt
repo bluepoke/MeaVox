@@ -10,6 +10,15 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Audio read block by block, at the pace of its caller. */
+interface AudioReader : AutoCloseable {
+    val channels: Int
+    val sampleRate: Int
+
+    /** Reads up to [maxFrames] interleaved frames into [out]; returns how many, 0 at the end. */
+    fun read(out: FloatArray, maxFrames: Int): Int
+}
+
 /**
  * Decodes the first audio track of a file (audio or video container) to float PCM, chunk by chunk.
  * Used for playback and, by the same code path, for Separation, so stems line up with what plays.
@@ -17,6 +26,9 @@ import java.nio.ByteOrder
  * FLAC files (stems, Takes, imported FLAC) are read through libFLAC, everything else through MediaCodec:
  * on a Galaxy Tab S6 Lite the platform's FLAC decoder drops the blocks it still holds when the file ends,
  * seconds of audio if it ends quietly (#41).
+ *
+ * Of a stem encoded by [LossyFiles] only its audio comes out, without the codec's delay and padding, so it
+ * lines up with the Original Audio as a FLAC stem does (ADR 26).
  */
 object AudioDecoder {
     interface Sink {
@@ -55,7 +67,16 @@ object AudioDecoder {
      */
     fun decode(path: String, sink: Sink, startFrame: Long = 0) {
         val file = File(path)
-        if (isFlac(file)) decodeFlac(file, sink, startFrame) else decodeWithPlatform(path, sink, startFrame)
+        if (isFlac(file)) decodeFlac(file, sink, startFrame) else openWithPlatform(file, sink, startFrame).use { it.run() }
+    }
+
+    /** Opens [file] to be read from its start, giving the very frames [decode] gives. */
+    fun reader(file: File): AudioReader = if (isFlac(file)) openFlac(file) else PlatformReader(file)
+
+    private fun openFlac(file: File): FlacFiles.Reader = try {
+        FlacFiles.reader(file)
+    } catch (e: IOException) {
+        throw UnsupportedAudioException("can't read $file as FLAC", e)
     }
 
     /** Moves the frames of [interleaved] after the first [skip] to its front; returns how many of [frames] are left. */
@@ -65,12 +86,7 @@ object AudioDecoder {
     }
 
     private fun decodeFlac(file: File, sink: Sink, startFrame: Long) {
-        val reader = try {
-            FlacFiles.reader(file)
-        } catch (e: IOException) {
-            throw UnsupportedAudioException("can't read $file as FLAC", e)
-        }
-        reader.use {
+        openFlac(file).use { reader ->
             val total = reader.totalFrames
             val block = FloatArray(FLAC_BLOCK_FRAMES * reader.channels)
             var done = if (startFrame > 0 && (total == 0L || startFrame < total) && reader.seekTo(startFrame)) startFrame else 0L
@@ -114,33 +130,82 @@ object AudioDecoder {
      */
     private const val MP3_PACKETS_PER_BUFFER = 20
 
-    private fun decodeWithPlatform(path: String, sink: Sink, startFrame: Long) {
+    private fun openWithPlatform(file: File, sink: Sink, startFrame: Long): Decoding {
         val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(path)
-            val track = (0 until extractor.trackCount).firstOrNull {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw UnsupportedAudioException("no audio track in $path")
+            extractor.setDataSource(file.path)
+            val track = extractor.audioTrack() ?: throw UnsupportedAudioException("no audio track in $file")
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
+            val mime = format.getString(MediaFormat.KEY_MIME)!!
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
-            requestedPcmEncoding(format.getString(MediaFormat.KEY_MIME)!!)?.let { format.setInteger(MediaFormat.KEY_PCM_ENCODING, it) }
-            val codec = try {
-                MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            requestedPcmEncoding(mime)?.let { format.setInteger(MediaFormat.KEY_PCM_ENCODING, it) }
+            codec = try {
+                MediaCodec.createDecoderByType(mime)
             } catch (e: Exception) {
-                throw UnsupportedAudioException("no decoder for ${format.getString(MediaFormat.KEY_MIME)}", e)
+                throw UnsupportedAudioException("no decoder for $mime", e)
             }
-            try {
-                codec.configure(format, null, null, 0)
-                codec.start()
-                val packetsPerBuffer = if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_MPEG) MP3_PACKETS_PER_BUFFER else 1
-                Decoding(extractor, codec, sink, durationUs, startFrame, packetsPerBuffer).run()
-            } finally {
-                codec.release()
-            }
-        } finally {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            val packetsPerBuffer = if (mime == MediaFormat.MIMETYPE_AUDIO_MPEG) MP3_PACKETS_PER_BUFFER else 1
+            return Decoding(extractor, codec, sink, durationUs, startFrame, AudioSpan.of(file), packetsPerBuffer)
+        } catch (e: Throwable) {
+            codec?.release()
             extractor.release()
+            throw e
         }
+    }
+
+    /** Decodes only as far as it is read, and holds what the decoder handed out beyond that. */
+    private class PlatformReader(file: File) : AudioReader, Sink {
+        override var channels = 0
+            private set
+        override var sampleRate = 0
+            private set
+        private var pending = FloatArray(0)
+        private var from = 0
+        private var to = 0
+        private val decoding = openWithPlatform(file, this, startFrame = 0)
+
+        init {
+            try {
+                while (channels == 0 && decoding.step()) { /* until the first buffer */ }
+                if (channels == 0) throw UnsupportedAudioException("no audio in $file")
+            } catch (e: Throwable) {
+                decoding.close()
+                throw e
+            }
+        }
+
+        override fun begin(channels: Int, sampleRate: Int, estimatedFrames: Long) {
+            this.channels = channels
+            this.sampleRate = sampleRate
+        }
+
+        override fun append(interleaved: FloatArray, frames: Int) {
+            val samples = frames * channels
+            if (pending.size - to < samples) {
+                val held = to - from
+                val moved = if (pending.size >= held + samples) pending else FloatArray(maxOf(held + samples, 2 * pending.size))
+                pending.copyInto(moved, 0, from, to)
+                pending = moved
+                from = 0
+                to = held
+            }
+            interleaved.copyInto(pending, to, 0, samples)
+            to += samples
+        }
+
+        override fun read(out: FloatArray, maxFrames: Int): Int {
+            while (from == to && decoding.step()) { /* until there is something to read */ }
+            val samples = minOf(to - from, maxFrames * channels)
+            pending.copyInto(out, 0, from, from + samples)
+            from += samples
+            return samples / channels
+        }
+
+        override fun close() = decoding.close()
     }
 
     /**
@@ -154,9 +219,15 @@ object AudioDecoder {
         private val codec: MediaCodec,
         private val sink: Sink,
         private val durationUs: Long,
-        private val startFrame: Long,
+        startFrame: Long,
+        /** The part that is the file's audio; null for all of it. */
+        private val span: AudioSpan?,
         private val packetsPerBuffer: Int,
-    ) {
+    ) : AutoCloseable {
+        /** The frames wanted, as the decoder counts them. */
+        private val firstFrame = (span?.skip ?: 0) + startFrame
+        private val endFrame = span?.end ?: Long.MAX_VALUE
+
         private val info = MediaCodec.BufferInfo()
         private var inputDone = false
         private var outputDone = false
@@ -170,13 +241,23 @@ object AudioDecoder {
         private var jumped = false
 
         fun run() {
-            while (!outputDone) {
-                if (Thread.currentThread().isInterrupted) throw InterruptedException("decode cancelled")
-                val fed = feedInput()
-                val drained = drainOutput(timeoutUs = 0)
-                if (!fed && !drained) drainOutput(timeoutUs = WAIT_US)
-            }
+            while (step()) { /* until everything is decoded */ }
             if (!begun) throw UnsupportedAudioException("decoder produced no audio")
+        }
+
+        /** Does what can be done now, or waits briefly. Returns false once everything is decoded. */
+        fun step(): Boolean {
+            if (outputDone) return false
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("decode cancelled")
+            val fed = feedInput()
+            val drained = drainOutput(timeoutUs = 0)
+            if (!fed && !drained) drainOutput(timeoutUs = WAIT_US)
+            return true
+        }
+
+        override fun close() {
+            codec.release()
+            extractor.release()
         }
 
         /** Queues compressed samples into every free input buffer. Returns whether any was queued. */
@@ -239,7 +320,7 @@ object AudioDecoder {
             // The sink begins with the first buffer, under the format that buffer has: a decoder may
             // report more than one format before (see [PcmLayout]).
             if (!begun) {
-                sink.begin(layout.channels, layout.sampleRate, durationUs * layout.sampleRate / 1_000_000)
+                sink.begin(layout.channels, layout.sampleRate, span?.frames ?: (durationUs * layout.sampleRate / 1_000_000))
                 begun = true
                 if (jumpToStart(index)) return
             }
@@ -251,27 +332,29 @@ object AudioDecoder {
             val samples = layout.read(buffer, scratch)
             if (samples >= layout.channels) append(samples / layout.channels)
             codec.releaseOutputBuffer(index, false)
-            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || position >= endFrame) outputDone = true
             reportProgress()
         }
 
-        /** Hands the [frames] in [scratch] to the sink, without those before [startFrame]. */
+        /** Hands the [frames] in [scratch] to the sink, without those before [firstFrame] or from [endFrame] on. */
         private fun append(frames: Int) {
             // After a jump only the decoder's time stamps say where it is.
-            if (jumped && position < startFrame) position = info.presentationTimeUs * layout.sampleRate / 1_000_000
-            val left = dropFirst(scratch, (startFrame - position).coerceIn(0, frames.toLong()).toInt(), frames, layout.channels)
-            if (left > 0) sink.append(scratch, left)
+            if (jumped && position < firstFrame) position = info.presentationTimeUs * layout.sampleRate / 1_000_000
+            val skipped = (firstFrame - position).coerceIn(0, frames.toLong()).toInt()
+            val left = dropFirst(scratch, skipped, frames, layout.channels)
+            val wanted = (endFrame - position - skipped).coerceIn(0, left.toLong()).toInt()
+            if (wanted > 0) sink.append(scratch, wanted)
             position += frames
         }
 
         /**
-         * With the first output buffer ([index]) the decoded rate is known, and so the time of [startFrame]:
+         * With the first output buffer ([index]) the decoded rate is known, and so the time of [firstFrame]:
          * skips the compressed samples until shortly before it, undecoded. They are passed one by one
          * rather than by a seek, which in an MP3 of variable bit rate lands only roughly where it says.
          * Returns whether it did; the decoder's buffers, this one too, are then gone.
          */
         private fun jumpToStart(index: Int): Boolean {
-            val target = startFrame * 1_000_000 / layout.sampleRate - PREROLL_US
+            val target = firstFrame * 1_000_000 / layout.sampleRate - PREROLL_US
             if (inputDone || extractor.sampleTime !in 0 until target) return false
             codec.releaseOutputBuffer(index, false)
             codec.flush()
@@ -310,6 +393,10 @@ object AudioDecoder {
         }
     }
 }
+
+/** The index of the first audio track, null without one. */
+internal fun MediaExtractor.audioTrack(): Int? =
+    (0 until trackCount).firstOrNull { getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
 
 /** The file has no audio the device can decode. */
 class UnsupportedAudioException(message: String, cause: Throwable? = null) : Exception(message, cause)

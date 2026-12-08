@@ -57,6 +57,7 @@
     <string name="pipeline_downloading_model">Downloading model %1$s</string>
     <string name="pipeline_installing_model">Installing model %1$s</string>
     <string name="pipeline_separating">Removing vocals %1$s</string>
+    <string name="pipeline_compressing_stems">Compressing stems %1$s</string>
     <string name="pipeline_ready">Ready</string>
     <string name="pipeline_stems_deleted">Stems deleted</string>
     <string name="pipeline_download_failed">Download failed</string>
@@ -71,6 +72,7 @@
     <string name="notification_downloading_model">Downloading the vocal removal model…</string>
     <string name="notification_installing_model">Installing the vocal removal model… %1$s</string>
     <string name="notification_separating">Removing vocals… %1$s</string>
+    <string name="notification_compressing_stems">Compressing stems… %1$s</string>
     <string name="notification_waiting_to_separate">Waiting to remove vocals…</string>
     <string name="lyrics_search_title">Choose Lyrics</string>
     <string name="lyrics_search_artist">Artist</string>

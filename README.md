@@ -31,7 +31,7 @@ It comes as two apps from this one code base ([ADR 24](docs/adr/0024-two-apps-me
 | Audio Engine | C++ on [Oboe](https://github.com/google/oboe) (AAudio), full-duplex |
 | Transpose | [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch) |
 | Separation | On-device ML models on ONNX Runtime |
-| Persistence | Room; stems and Takes stored as FLAC |
+| Persistence | Room; Takes stored as FLAC, stems as FLAC, or as Opus or AAC if the original is lossy |
 | Background work | WorkManager (resumable track pipeline) |
 
 Modules:

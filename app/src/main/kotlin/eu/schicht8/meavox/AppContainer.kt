@@ -2,6 +2,7 @@
 package eu.schicht8.meavox
 
 import android.content.Context
+import android.util.Log
 import androidx.work.WorkManager
 import eu.schicht8.meavox.core.export.ExportBacking
 import eu.schicht8.meavox.core.library.ChooseCover
@@ -61,6 +62,7 @@ import eu.schicht8.meavox.importing.TitleSuggestions
 import eu.schicht8.meavox.lyrics.LrclibProvider
 import eu.schicht8.meavox.separating.EngineDecoder
 import eu.schicht8.meavox.separating.EngineFlac
+import eu.schicht8.meavox.separating.EngineLossy
 import eu.schicht8.meavox.separating.ModelChoices
 import eu.schicht8.meavox.separating.WorkManagerPipelineJobs
 import eu.schicht8.meavox.separation.ModelSeparator
@@ -125,7 +127,12 @@ class AppContainer(private val context: Context) {
 
     // Separation (ADR 3, ADR 15): models are downloaded into app storage on first use.
     private val modelStore by lazy { ModelStore(File(context.filesDir, "models")) }
-    val separator: Separator by lazy { ModelSeparator(SeparationCatalogue.models, modelStore, EngineDecoder, EngineFlac) }
+    val separator: Separator by lazy {
+        ModelSeparator(
+            SeparationCatalogue.models, modelStore, EngineDecoder, EngineFlac, EngineLossy,
+            onKeptAsFlac = { why, cause -> Log.w("MeaVoxStems", "stays FLAC: $why", cause) },
+        )
+    }
     val defaultSeparationModel: DefaultSeparationModel by lazy {
         DefaultSeparationModel(settingsRepository, SeparationCatalogue.models.map { it.id }, fallback = SeparationCatalogue.default.id)
     }

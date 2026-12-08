@@ -9,6 +9,8 @@ import eu.schicht8.meavox.core.model.CoverArt
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.model.TakeId
 import eu.schicht8.meavox.core.model.TrackId
+import eu.schicht8.meavox.core.port.StemFormat
+import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.core.port.Stems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,9 +35,14 @@ class AppTrackFiles(private val root: File) : TrackFiles {
     override fun originalAudio(track: TrackId): AudioFile = AudioFile(File(dirOf(track), "original").path)
 
     // Model IDs are catalogue names (e.g. "fast"); hashed like Track keys so they need no escaping.
+    override fun stemLocation(track: TrackId, model: SeparationModelId) =
+        StemLocation(AppDirectory(File(dirOf(track), "stems/${hash(model.value)}").path))
+
+    // Without stems, where they would be as FLAC.
     override fun stems(track: TrackId, model: SeparationModelId): Stems {
-        val dir = File(dirOf(track), "stems/${hash(model.value)}")
-        return Stems(AudioFile(File(dir, "instrumental.flac").path), AudioFile(File(dir, "vocals.flac").path))
+        val location = stemLocation(track, model)
+        fun stored(file: (StemFormat) -> AudioFile) = StemFormat.entries.map(file).firstOrNull { File(it.path).isFile } ?: file(StemFormat.Flac)
+        return Stems(stored(location::instrumental), stored(location::vocalStem))
     }
 
     override fun separationCheckpoint(track: TrackId, model: SeparationModelId): AppDirectory =
@@ -86,8 +93,7 @@ class AppTrackFiles(private val root: File) : TrackFiles {
 
     override suspend fun deleteStems(track: TrackId, model: SeparationModelId) {
         withContext(Dispatchers.IO) {
-            val stems = stems(track, model)
-            File(stems.instrumental.path).parentFile?.deleteRecursively()
+            File(stemLocation(track, model).directory.path).deleteRecursively()
             File(separationCheckpoint(track, model).path).deleteRecursively()
         }
     }

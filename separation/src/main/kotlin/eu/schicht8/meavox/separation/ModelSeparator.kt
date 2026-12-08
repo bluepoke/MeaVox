@@ -9,8 +9,9 @@ import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.port.SeparationFailed
 import eu.schicht8.meavox.core.port.SeparationProgress
 import eu.schicht8.meavox.core.port.Separator
-import eu.schicht8.meavox.core.port.Stems
+import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.separation.audio.FlacCodec
+import eu.schicht8.meavox.separation.audio.LossyCodec
 import eu.schicht8.meavox.separation.audio.PcmDecoder
 import eu.schicht8.meavox.separation.audio.UndecodableAudio
 import java.io.File
@@ -23,7 +24,8 @@ import kotlinx.coroutines.sync.withLock
 
 /**
  * [Separator] that runs the [catalogue]'s models on the device (ADR 3, ADR 15): the model is
- * downloaded on first use, then the Separation runs checkpointed per segment. One Separation runs
+ * downloaded on first use, then the Separation runs checkpointed per segment, and the stems of a lossy
+ * Original Audio are compressed (ADR 26). One Separation runs
  * at a time: a second waits, because each needs most of the CPU and up to about a GB of memory.
  */
 class ModelSeparator(
@@ -31,6 +33,9 @@ class ModelSeparator(
     private val models: ModelStore,
     private val decoder: PcmDecoder,
     private val flac: FlacCodec,
+    private val lossy: LossyCodec,
+    /** A stem that should have been compressed stays FLAC, for this reason; for the log. */
+    private val onKeptAsFlac: (why: String, cause: Exception) -> Unit = { _, _ -> },
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : Separator {
     private val oneAtATime = Mutex()
@@ -38,7 +43,7 @@ class ModelSeparator(
     override suspend fun separate(
         originalAudio: AudioFile,
         model: SeparationModelId,
-        into: Stems,
+        into: StemLocation,
         checkpoint: AppDirectory,
         onProgress: (SeparationProgress) -> Unit,
     ) = oneAtATime.withLock {
@@ -63,12 +68,13 @@ class ModelSeparator(
                     original = File(originalAudio.path),
                     model = entry,
                     modelDir = modelDir,
-                    instrumental = File(into.instrumental.path),
-                    vocalStem = File(into.vocalStem.path),
+                    into = into,
                     checkpoint = File(checkpoint.path),
                     decoder = decoder,
                     flac = flac,
+                    compression = StemCompression(decoder, flac, lossy, onKeptAsFlac),
                     onProgress = { onProgress(SeparationProgress(SeparationProgress.Stage.Separating, it)) },
+                    onCompressing = { onProgress(SeparationProgress(SeparationProgress.Stage.CompressingStems, it)) },
                 ).run()
             }
         } catch (e: UndecodableAudio) {

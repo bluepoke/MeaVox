@@ -46,7 +46,7 @@ Prerequisites: network for the first run (the Fast model, 75 MB, is downloaded o
 3. **Instrumental when Ready.** Reopen the Track: it plays the Instrumental, with the lead vocal removed. Start a Session: it plays the Instrumental too.
 4. **Resume after process death.** During "Removing vocals" at about 50 %, kill the process (`adb shell am kill eu.schicht8.meavox` after pressing Home, or `adb shell am force-stop` and reopen the app). The job starts again and continues near 50 %, not from 0 %.
 5. **Model download resumes.** Turn on airplane mode while the model downloads. The Track stays at "Downloading model …%". Turn it off again: within a few minutes the download continues from where it stopped, not from 0 %.
-6. **Reused stems.** Restart the app: the Track is Ready at once and isn't separated again. The stems are in `files/tracks/<hash>/stems/<hash>/` as `instrumental.flac` and `vocals.flac`. No `*.checkpoint` directory is left.
+6. **Reused stems.** Restart the app: the Track is Ready at once and isn't separated again. The stems are in `files/tracks/<hash>/stems/<hash>/` as `instrumental` and `vocals`, with the extension of their format (#38): `.webm` for a lossy song at 48 kHz, `.m4a` for a lossy one at another rate, `.flac` for a lossless one. No `*.checkpoint` directory is left.
 7. **Alignment.** In a Session on the Instrumental, record a loopback Take over a passage with clear transients, then switch the Backing Audio to the Original Audio (or compare in an editor). The drums line up on both, at the start and at the end of the song.
 8. **Failure and Retry.** While a Track is still waiting for Separation, replace its Original Audio with a non-audio file (`adb shell run-as eu.schicht8.meavox` and overwrite `files/tracks/<hash>/original`). The Track shows "Vocal removal failed" with a reason, and **Retry** queues it again.
 9. **Time and memory.** On the weakest device, note the time from "Removing vocals 0 %" to "Ready" for both songs (expected: about 0.2× the song length) and the peak memory in `adb shell dumpsys meminfo eu.schicht8.meavox`.
@@ -165,6 +165,20 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a Ready Track imported from a
 5. **When Separation finishes.** Let the Separating Track play until vocal removal is done: the Instrumental takes over without a pause.
 6. **Record at once.** Near the end, switch and tap Record right away: the Take is recorded over what played, "Switches once this Take is done." shows, and the new choice plays after Keep.
 7. **Memory.** `adb shell dumpsys meminfo eu.schicht8.meavox` after ten switches shows about as much native heap as after one.
+
+## Compressed stems (#38)
+
+Prerequisites: a slow device (Galaxy Tab S6 Lite), a song downloaded from YouTube (Opus, 48 kHz), an MP3 or M4A at 44.1 kHz, a FLAC or WAV file, all of about 4 minutes, and wired headphones for an acoustic loopback. Watch `adb logcat -s MeaVoxStems MeaVoxEngine`; a line of `MeaVoxStems` says why a stem stayed FLAC.
+
+1. **Automated.** `./gradlew :engine:connectedDebugAndroidTest` passes. `CompressedStemsTest` runs a Separation with the device's own codecs and logs how long it takes (`adb logcat -s CompressedStemsTest`).
+2. **Formats.** Separate all three. After "Removing vocals", "Compressing stems" shows for the first two. Their stems are `.webm` and `.m4a`, those of the third `.flac`, and no `*.checkpoint` directory is left. Note how long compressing takes.
+3. **Storage.** The storage screen shows a few MB of stems for the first two. Delete them: their directory is gone. Open the song: they are made again.
+4. **Killed while compressing.** During "Compressing stems", `adb shell am force-stop eu.schicht8.meavox` (MeaVox Max: `eu.schicht8.meavox.max`). Open the app again: it goes on with "Compressing stems", without removing the vocals again.
+5. **Loopback Take.** Record a loopback Take over the Instrumental at the start of the song and one at its end, for the first two songs. In Review, with "Timing" set for the route, each lines up with the Instrumental, and also after switching "Sing over" to the Original Audio.
+6. **Guide Vocal.** With the Guide Vocal up, it is heard in the Session, in a Mix Preview and in the Mix's Export, in time with the Instrumental.
+7. **Speed.** Open a song and seek to 3:30, and switch "Sing over" there: note how long the Instrumental takes to come, and the Guide Vocal when it is turned up there, compared with a song whose stems are FLAC.
+8. **Listening test.** Compare the Instrumental (Fast and Best) of the first song with one made as FLAC by an earlier version, on good headphones, and listen to the cymbals (above 11 kHz) with Fast. Note the result in ADR 26.
+9. **Stems from before.** A song separated with an earlier version plays as before, and its stems stay `.flac`.
 
 ## Updating MeaVox Max from one release to the next (#61)
 

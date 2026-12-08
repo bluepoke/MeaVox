@@ -189,6 +189,7 @@ private fun SeparationProgress.toColumn(): String = when (stage) {
     SeparationProgress.Stage.DownloadingModel -> "downloading_model"
     SeparationProgress.Stage.InstallingModel -> "installing_model"
     SeparationProgress.Stage.Separating -> "separating"
+    SeparationProgress.Stage.CompressingStems -> "compressing_stems"
 } + ":$fraction"
 
 private fun progressFromColumn(value: String): SeparationProgress {
@@ -196,6 +197,7 @@ private fun progressFromColumn(value: String): SeparationProgress {
         "downloading_model" -> SeparationProgress.Stage.DownloadingModel
         "installing_model" -> SeparationProgress.Stage.InstallingModel
         "separating" -> SeparationProgress.Stage.Separating
+        "compressing_stems" -> SeparationProgress.Stage.CompressingStems
         else -> error("unknown progress '$value'")
     }
     return SeparationProgress(stage, value.substringAfter(':').toFloat())

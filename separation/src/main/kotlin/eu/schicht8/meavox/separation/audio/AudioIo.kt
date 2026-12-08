@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package eu.schicht8.meavox.separation.audio
 
+import eu.schicht8.meavox.core.port.StemFormat
 import java.io.File
 import java.io.IOException
 
@@ -28,6 +29,21 @@ interface FlacCodec {
 
     /** Blocking; reads [file] into [sink]. */
     fun read(file: File, sink: PcmStream)
+}
+
+/** Lossy files for the stems, written by the platform's encoders (ADR 26). */
+interface LossyCodec {
+    /** The bitrate of [file]'s audio in bits per second; null if it is lossless, or of a kind not known to be lossy. */
+    fun lossyBitrate(file: File): Int?
+
+    /**
+     * Starts writing [file] in [format], any but FLAC. A lossy codec puts some frames before the audio and
+     * after it, which decoding the file then gives too, until it is [trim]med.
+     */
+    fun writer(file: File, format: StemFormat, channels: Int, sampleRate: Int, bitrate: Int): PcmWriter
+
+    /** From now on, decoding [file] (written by [writer]) gives [frames] frames, from its frame [skip] on. */
+    fun trim(file: File, skip: Long, frames: Long)
 }
 
 /** Writes one file. [finish] completes it; [close] without [finish] deletes what was written. */

@@ -80,6 +80,7 @@ class SeparationWorker(context: Context, params: WorkerParameters) : CoroutineWo
             SeparationProgress.Stage.DownloadingModel -> context.getString(R.string.notification_downloading_model)
             SeparationProgress.Stage.InstallingModel -> context.getString(R.string.notification_installing_model, percent(context.resources, progress.fraction))
             SeparationProgress.Stage.Separating -> context.getString(R.string.notification_separating, percent(context.resources, progress.fraction))
+            SeparationProgress.Stage.CompressingStems -> context.getString(R.string.notification_compressing_stems, percent(context.resources, progress.fraction))
             null -> context.getString(R.string.notification_waiting_to_separate)
         }
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL)

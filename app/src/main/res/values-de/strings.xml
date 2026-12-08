@@ -50,6 +50,7 @@
     <string name="pipeline_downloading_model">Modell wird geladen: %1$s</string>
     <string name="pipeline_installing_model">Modell wird installiert: %1$s</string>
     <string name="pipeline_separating">Gesang wird entfernt: %1$s</string>
+    <string name="pipeline_compressing_stems">Stems werden komprimiert: %1$s</string>
     <string name="pipeline_ready">Bereit</string>
     <string name="pipeline_stems_deleted">Stems gelöscht</string>
     <string name="pipeline_download_failed">Download fehlgeschlagen</string>
@@ -64,6 +65,7 @@
     <string name="notification_downloading_model">Das Modell für die Gesangsentfernung wird geladen …</string>
     <string name="notification_installing_model">Das Modell für die Gesangsentfernung wird installiert … %1$s</string>
     <string name="notification_separating">Gesang wird entfernt … %1$s</string>
+    <string name="notification_compressing_stems">Stems werden komprimiert … %1$s</string>
     <string name="notification_waiting_to_separate">Wartet auf die Gesangsentfernung …</string>
     <string name="lyrics_search_title">Songtext wählen</string>
     <string name="lyrics_search_artist">Interpret</string>

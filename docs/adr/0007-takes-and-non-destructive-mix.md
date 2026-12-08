@@ -1,6 +1,6 @@
 # 7. Many Takes per Track; non-destructive Mix of one Instrumental and one Take
 
-- Status: Accepted (amended by ADR 23)
+- Status: Accepted (amended by ADR 23, ADR 26)
 - Date: 2026-11-14
 
 ## Decision
@@ -30,7 +30,7 @@
 - The chain (`VocalChain`) is shared by the Mix Preview and the Offline Render through `mixTake`, as the Backing Audio DSP is. It is fed one Take sample per timeline frame from a fresh state where the Mix starts, so an Export of the same settings sounds like an uninterrupted preview. In the preview, preset changes are heard at once. With no effects, `mixTake` mixes the Take exactly as before.
 - **A reverb rings on**: the Mix runs on for its tail (Room 1 s, Hall 2.5 s) after the Take's last sample, in the preview and the Export, with the Backing Audio playing on.
 - **The Guide Vocal** in a Mix is the Vocal Stem of the Mix's Instrumental. It is added to the Instrumental *before* the stretcher, so it is transposed with it by the one Signalsmith Stretch, and its level follows the backing level. Its own level runs from 0 (none, the default) to 1 (the vocals as Separation found them, so the Mix's backing sounds like the Original Audio). It can't be set over the Original Audio, which has the vocals already, nor on a Vocal-Free Track, which has no Vocal Stem (ADR 14); the Mix Editor shows why.
-- The Mix Preview loads the Vocal Stem into the Audio Engine only when the level is above 0, and drops it when the preview ends. The Offline Render reads it from its FLAC in step with the Backing Audio, so it never holds the whole stem. Both read it through libFLAC, exactly as Separation wrote it.
+- The Mix Preview loads the Vocal Stem into the Audio Engine only when the level is above 0, and drops it when the preview ends. The Offline Render reads it from its FLAC in step with the Backing Audio, so it never holds the whole stem. Both read it through libFLAC, exactly as Separation wrote it. (Since ADR 26 the Vocal Stem may be Opus or AAC; both then read it through `AudioDecoder.reader`.)
 - Review and Monitoring stay dry and without the Guide Vocal.
 
 ## Note: Match Level and the limiter, built in #44 (2026-11-25)

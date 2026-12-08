@@ -84,7 +84,7 @@ class SeparateTrack(
             separator.separate(
                 originalAudio = files.originalAudio(id),
                 model = model,
-                into = files.stems(id, model),
+                into = files.stemLocation(id, model),
                 checkpoint = files.separationCheckpoint(id, model),
                 onProgress = { progress.value = it.inWholePercent() },
             )

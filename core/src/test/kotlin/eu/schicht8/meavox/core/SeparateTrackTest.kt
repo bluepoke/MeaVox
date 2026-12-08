@@ -46,7 +46,7 @@ class SeparateTrackTest {
         val expected = FakeSeparator.Request(
             originalAudio = files.originalAudio(track.id),
             model = fast,
-            into = files.stems(track.id, fast),
+            into = files.stemLocation(track.id, fast),
             checkpoint = files.separationCheckpoint(track.id, fast),
         )
         assertEquals(listOf(expected), separator.requests)

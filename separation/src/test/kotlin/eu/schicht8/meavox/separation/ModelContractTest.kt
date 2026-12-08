@@ -3,7 +3,8 @@ package eu.schicht8.meavox.separation
 
 import eu.schicht8.meavox.core.model.AppDirectory
 import eu.schicht8.meavox.core.model.AudioFile
-import eu.schicht8.meavox.core.port.Stems
+import eu.schicht8.meavox.core.port.StemFormat
+import eu.schicht8.meavox.core.port.StemLocation
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -72,13 +73,13 @@ class ModelContractTest {
     private fun separatesClip(model: SeparationModel, estimates: Estimate) = runTest(timeout = 10.minutes) {
         val input = clip()
         val original = File(dir, "original").also { files.write(it, input) }
-        val stems = Stems(AudioFile(File(dir, "instrumental").path), AudioFile(File(dir, "vocals").path))
-        val separator = ModelSeparator(SeparationCatalogue.models, ModelStore(cache), files, files)
+        val stems = StemLocation(AppDirectory(File(dir, "stems").path))
+        val separator = ModelSeparator(SeparationCatalogue.models, ModelStore(cache), files, files, FakeLossyCodec(files))
 
         separator.separate(AudioFile(original.path), model.id, stems, AppDirectory(File(dir, "checkpoint").path))
 
-        val instrumental = files.read(File(stems.instrumental.path))
-        val vocals = files.read(File(stems.vocalStem.path))
+        val instrumental = files.read(File(stems.instrumental(StemFormat.Flac).path))
+        val vocals = files.read(File(stems.vocalStem(StemFormat.Flac).path))
         for (stem in listOf(instrumental, vocals)) {
             assertEquals(input.sampleRate, stem.sampleRate)
             assertEquals(input.frames, stem.frames)

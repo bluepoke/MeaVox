@@ -25,3 +25,4 @@
 - [23. Latency Correction by ear, and Monitoring](0023-latency-correction-by-ear-and-monitoring.md)
 - [24. Two apps from one code base: MeaVox on Google Play, MeaVox Max on F-Droid and GitHub Releases](0024-two-apps-meavox-and-meavox-max.md)
 - [25. MeaVox Max updates itself from GitHub Releases, once the user confirms](0025-meavox-max-updates-itself.md)
+- [26. Stems are compressed when the Original Audio is lossy](0026-stems-compressed-when-the-original-is-lossy.md)

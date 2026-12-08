@@ -18,7 +18,7 @@ import kotlin.math.pow
  * The Audio Engine's Offline Render ([OfflineRenderer], #14, #24) on the native `OfflineMixRender`,
  * which shares its DSP with real-time playback. Files are decoded as for playback ([AudioDecoder]):
  * a Mix's Take first, whole, then the Backing Audio from its start, streamed through, so only a
- * short part of it is held at a time. A Guide Vocal (#16) is read from its FLAC in step with the
+ * short part of it is held at a time. A Guide Vocal (#16) is read in step with the
  * Backing Audio, as the Mix Preview reads it. Decoding stops once the span is rendered.
  */
 class NativeOfflineRenderer : OfflineRenderer {
@@ -67,10 +67,12 @@ class NativeOfflineRenderer : OfflineRenderer {
     override suspend fun format(audio: AudioFile): DecodedFormat = runInterruptible(Dispatchers.IO) { formatOf(audio) }
 
     /** [vocalStem] opened for the Guide Vocal; null, as the Mix Preview has none then, if it can't be read at [rate]. */
-    private fun openGuide(vocalStem: AudioFile, rate: Int): FlacFiles.Reader? {
+    private fun openGuide(vocalStem: AudioFile, rate: Int): AudioReader? {
         val reader = try {
-            FlacFiles.reader(File(vocalStem.path))
-        } catch (e: IOException) {
+            AudioDecoder.reader(File(vocalStem.path))
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) { // whatever the platform's decoder can't do
             Log.w(TAG, "no Guide Vocal: ${e.message}")
             return null
         }
@@ -102,7 +104,7 @@ class NativeOfflineRenderer : OfflineRenderer {
     }
 
     /** Streams [backing] (with [guide] in step, if any) through the render [handle] into [sink]; returns the frames written. */
-    private fun renderBacking(handle: Long, backing: AudioFile, rate: Int, sink: PcmSink, guide: FlacFiles.Reader? = null): Long {
+    private fun renderBacking(handle: Long, backing: AudioFile, rate: Int, sink: PcmSink, guide: AudioReader? = null): Long {
         val feed = BackingSink(handle, rate, sink, guide)
         try {
             AudioDecoder.decode(backing.path, feed)
@@ -129,7 +131,7 @@ class NativeOfflineRenderer : OfflineRenderer {
         private val handle: Long,
         private val rate: Int,
         private val sink: PcmSink,
-        private val guide: FlacFiles.Reader?,
+        private val guide: AudioReader?,
     ) : AudioDecoder.Sink {
         private var channels = 1
         private val out = FloatArray(DRAIN_FRAMES * 2)

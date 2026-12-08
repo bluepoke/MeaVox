@@ -1,13 +1,13 @@
 # 8. Storage formats and Export (WAV, MP3 via LAME, M4A/AAC via MediaCodec)
 
-- Status: Accepted, amended by [ADR 18](0018-video-streaming-only-backlog.md) (no offline video; video is streaming only) and [ADR 24](0024-two-apps-meavox-and-meavox-max.md) (LAME vendored)
+- Status: Accepted, amended by [ADR 18](0018-video-streaming-only-backlog.md) (no offline video; video is streaming only), [ADR 24](0024-two-apps-meavox-and-meavox-max.md) (LAME vendored) and [ADR 26](0026-stems-compressed-when-the-original-is-lossy.md) (stems of lossy Original Audio compressed)
 - Date: 2026-11-14
 - Note: the export folder follows the app name and changed with the rename to MeaVox ([#40](https://github.com/bluepoke/MeaVox/issues/40)); exports made before stay in the old folder.
 
 ## Decision
 **Internal storage (app-private, per Track):**
 - **Original Audio** is kept as downloaded (Opus/AAC), with no re-encode.
-- **Instrumental / Vocal Stem** are stored as **stereo FLAC**, per Separation Model.
+- **Instrumental / Vocal Stem** are stored as **stereo FLAC**, per Separation Model. Since ADR 26, as Opus or AAC if the Original Audio is lossy.
 - **Takes** are stored as **mono FLAC** at the Audio Engine's native rate (typically 48 kHz).
 - **Video is streamed by default.** An optional per-Track "keep video offline" setting downloads a copy capped at ≤720p.
 - Metadata (Tracks, Takes, Mixes, Lyrics, Mix Settings) lives in **Room**.

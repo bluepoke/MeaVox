@@ -7,6 +7,7 @@ import eu.schicht8.meavox.core.model.CoverArt
 import eu.schicht8.meavox.core.model.SeparationModelId
 import eu.schicht8.meavox.core.model.TakeId
 import eu.schicht8.meavox.core.model.TrackId
+import eu.schicht8.meavox.core.port.StemLocation
 import eu.schicht8.meavox.core.port.Stems
 import kotlinx.coroutines.flow.StateFlow
 import java.io.InputStream
@@ -16,7 +17,10 @@ interface TrackFiles {
     /** Location for the Track's Original Audio, kept exactly as downloaded or imported. */
     fun originalAudio(track: TrackId): AudioFile
 
-    /** Location for the Instrumental and Vocal Stem that Separation with [model] produced. */
+    /** Where Separation with [model] stores the Track's Instrumental and Vocal Stem. */
+    fun stemLocation(track: TrackId, model: SeparationModelId): StemLocation
+
+    /** The Instrumental and Vocal Stem that Separation with [model] stored, each in the format it has (ADR 26). */
     fun stems(track: TrackId, model: SeparationModelId): Stems
 
     /** Where a running Separation of [track] with [model] keeps its work so far (ADR 15). */

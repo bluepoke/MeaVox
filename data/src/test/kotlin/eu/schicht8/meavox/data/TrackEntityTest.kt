@@ -36,6 +36,7 @@ class TrackEntityTest {
             TrackPipelineState.Separating(model, SeparationProgress(SeparationProgress.Stage.DownloadingModel, 0.25f)),
             TrackPipelineState.Separating(model, SeparationProgress(SeparationProgress.Stage.InstallingModel, 0.75f)),
             TrackPipelineState.Separating(model, SeparationProgress(SeparationProgress.Stage.Separating, 0.5f)),
+            TrackPipelineState.Separating(model, SeparationProgress(SeparationProgress.Stage.CompressingStems, 0.5f)),
             TrackPipelineState.Ready(model),
             TrackPipelineState.StemsDeleted(model),
             TrackPipelineState.Ready(model = null),

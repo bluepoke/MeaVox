@@ -30,6 +30,7 @@ fun TrackPipelineState.label(resources: Resources): String = when (this) {
             SeparationProgress.Stage.DownloadingModel -> resources.getString(R.string.pipeline_downloading_model, percent(resources, p.fraction))
             SeparationProgress.Stage.InstallingModel -> resources.getString(R.string.pipeline_installing_model, percent(resources, p.fraction))
             SeparationProgress.Stage.Separating -> resources.getString(R.string.pipeline_separating, percent(resources, p.fraction))
+            SeparationProgress.Stage.CompressingStems -> resources.getString(R.string.pipeline_compressing_stems, percent(resources, p.fraction))
         }
     }
     is TrackPipelineState.Ready -> resources.getString(R.string.pipeline_ready)

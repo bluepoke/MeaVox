@@ -59,13 +59,12 @@ object FlacFiles {
     class Reader internal constructor(
         private val file: File,
         private var handle: Long,
-        val channels: Int,
-        val sampleRate: Int,
+        override val channels: Int,
+        override val sampleRate: Int,
         /** The file's length as its header states it, 0 if it doesn't. */
         val totalFrames: Long,
-    ) : AutoCloseable {
-        /** Reads up to [maxFrames] interleaved frames into [out]; returns how many, 0 at the end. */
-        fun read(out: FloatArray, maxFrames: Int): Int {
+    ) : AudioReader {
+        override fun read(out: FloatArray, maxFrames: Int): Int {
             check(handle != 0L) { "closed" }
             require(out.size >= maxFrames * channels) { "$maxFrames frames don't fit ${out.size} samples" }
             val frames = read(handle, out, maxFrames)
