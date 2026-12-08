@@ -3,6 +3,8 @@ package eu.schicht8.meavox.downloads
 
 import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.model.FailureKind
+import eu.schicht8.meavox.core.model.FailureReason
+import eu.schicht8.meavox.core.port.MediaDownloader
 import eu.schicht8.meavox.core.port.MediaUnavailable
 import eu.schicht8.meavox.core.port.ResolvedMedia
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -54,13 +56,18 @@ class RetryingMediaDownloaderTest {
 
     @Test
     fun `a connection that breaks again and again doesn't matter as long as something arrives`() = runTest {
-        server.serve("/song", song)
-        server.breakOff("/song", times = 8)
+        // Not through the server: whether an answer that ends early counts as an error depends on the JDK.
+        var tries = 0L
+        val breaking = object : MediaDownloader {
+            override suspend fun download(media: ResolvedMedia, into: AudioFile, beforeRequest: () -> Unit, onProgress: (Long, Long?) -> Unit) {
+                onProgress(++tries, 9)
+                if (tries < 9) throw MediaUnavailable(FailureReason(FailureKind.ConnectionBroke), retryable = true)
+            }
+        }
 
-        download()
+        RetryingMediaDownloader(breaking).download(ResolvedMedia("uri", "key", videoUri = null), AudioFile(part.path))
 
-        assertEquals(song, part.readText())
-        assertEquals(9, server.requests.size)
+        assertEquals(9, tries)
         assertEquals(8_000, currentTime) // a second each, as the pauses start over too
     }
 
