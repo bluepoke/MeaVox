@@ -21,6 +21,7 @@ kotlin {
 dependencies {
     api(project(":core"))
     implementation(libs.newpipe.extractor)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(project(":downloads"))
     testImplementation(libs.kotlin.test)

@@ -23,14 +23,14 @@ class CandidatesTest {
         }
 
     @Test
-    fun `a search result becomes a candidate identified by the service's own ID`() {
+    fun `a search result becomes a candidate`() {
         val thumbnails = listOf(
             Image("https://i.ytimg.com/vi/oRdxUFDoQe0/default.jpg", 90, 120, Image.ResolutionLevel.LOW),
             Image("https://i.ytimg.com/vi/oRdxUFDoQe0/mqdefault.jpg", 180, 320, Image.ResolutionLevel.MEDIUM),
             Image("https://i.ytimg.com/vi/oRdxUFDoQe0/maxresdefault.jpg", 720, 1280, Image.ResolutionLevel.HIGH),
         )
 
-        val candidate = Candidates.from(item("https://www.youtube.com/watch?v=oRdxUFDoQe0", 298, thumbnails), youtube, source)
+        val candidate = Candidates.from(item("https://www.youtube.com/watch?v=oRdxUFDoQe0", 298, thumbnails), "oRdxUFDoQe0", source)
 
         assertEquals(TrackId(source, "oRdxUFDoQe0"), candidate.id)
         assertEquals("Michael Jackson - Beat It (Official Video)", candidate.title)
@@ -41,7 +41,7 @@ class CandidatesTest {
 
     @Test
     fun `an unknown duration stays unknown`() {
-        val candidate = Candidates.from(item("https://youtu.be/oRdxUFDoQe0", -1, emptyList()), youtube, source)
+        val candidate = Candidates.from(item("https://youtu.be/oRdxUFDoQe0", -1, emptyList()), "oRdxUFDoQe0", source)
 
         assertNull(candidate.durationMs)
         assertNull(candidate.thumbnailUrl)

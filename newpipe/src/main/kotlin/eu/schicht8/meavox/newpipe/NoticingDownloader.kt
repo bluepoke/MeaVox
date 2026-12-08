@@ -22,14 +22,21 @@ internal class NoticingDownloader(private val http: Downloader) : Downloader() {
 
         /** The status with which the server refused the last request for now, null if it didn't. */
         var lastBusy: Int? = null
+
+        /** What the last request was answered with, null if the connection broke. */
+        var lastAnswer: String? = null
     }
 
     override fun execute(request: Request): Response {
         val noticed = current.get() ?: return http.execute(request)
         noticed.lastBroke = false
         noticed.lastBusy = null
+        noticed.lastAnswer = null
         try {
-            return http.execute(request).also { answer -> noticed.lastBusy = answer.responseCode().takeIf { it == 429 || it >= 500 } }
+            return http.execute(request).also { answer ->
+                noticed.lastBusy = answer.responseCode().takeIf { it == 429 || it >= 500 }
+                noticed.lastAnswer = answer.responseBody()
+            }
         } catch (e: IOException) {
             noticed.lastBroke = true
             noticed.broken += request.url()

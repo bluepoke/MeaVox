@@ -27,7 +27,14 @@ object NewPipeSources {
         }
         return listOf(
             NewPipeSource(ServiceList.YouTube, SourceId("youtube"), "YouTube", contentFilter = "videos"),
-            NewPipeSource(ServiceList.SoundCloud, SourceId("soundcloud"), "SoundCloud", contentFilter = "tracks", asksForStream = { "/media/" in it }),
+            NewPipeSource(
+                ServiceList.SoundCloud,
+                SourceId("soundcloud"),
+                "SoundCloud",
+                contentFilter = "tracks",
+                asksForStream = { "/media/" in it },
+                downloadableIn = SoundCloudResults::downloadable,
+            ),
             // Bandcamp has no search filters; its non-track results are dropped by NewPipeSource.
             NewPipeSource(ServiceList.Bandcamp, SourceId("bandcamp"), "Bandcamp", contentFilter = null),
         )

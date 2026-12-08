@@ -184,12 +184,12 @@ Prerequisites: a slow device (Galaxy Tab S6 Lite), a song downloaded from YouTub
 
 Prerequisites: MeaVox Max on a Galaxy Tab S6 Lite and on a Pixel (Android's own MP4 extractor), and a song of about 4 minutes on SoundCloud that isn't Go+.
 
-1. **Automated.** `./gradlew :newpipe:test -PliveSources` finds and downloads a song from SoundCloud. `AudioDecoderHlsTest` and `GrowingFileTest` pass in `./gradlew :engine:connectedDebugAndroidTest`.
-2. **Search.** With only SoundCloud selected, a search lists songs with picture, uploader and length.
-3. **Preview.** Tap a result: it plays after a few seconds, and on past the first 10 seconds. Pause and play. Close the sheet while it still loads: no sound, and the app doesn't hang. A Go+ song says that it isn't available.
+1. **Automated.** `./gradlew :newpipe:test -PliveSources` finds only songs on SoundCloud that can be downloaded, and downloads one. `AudioDecoderHlsTest` and `GrowingFileTest` pass in `./gradlew :engine:connectedDebugAndroidTest`.
+2. **Search.** With only SoundCloud selected, a search lists songs with picture, uploader and length. Search for a well-known song: none of the results is a Go+ song, each one's preview plays.
+3. **Preview.** Tap a result: it plays after a few seconds, and on past the first 10 seconds. Pause and play. Close the sheet while it still loads: no sound, and the app doesn't hang.
 4. **Download.** Add the song: the progress goes up to 100 %, then the Track plays. Its length is that of the song, and it plays to the end, also after seeking to the last minute. Vocal removal shows its progress and the Instrumental is as long as the song.
 5. **Interrupted.** Turn on airplane mode during a download, and turn it off again: it continues from where it stopped, not from 0 %. The same after `adb shell am force-stop eu.schicht8.meavox.max` and opening the app again.
-6. **Link.** Share a song from the SoundCloud app (an `on.soundcloud.com` link) into MeaVox Max: the Track is added.
+6. **Link.** Share a song from the SoundCloud app (an `on.soundcloud.com` link) into MeaVox Max: the Track is added. A link to a Go+ song says that it isn't available.
 
 ## Updating MeaVox Max from one release to the next (#61)
 

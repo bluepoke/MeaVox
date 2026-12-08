@@ -45,19 +45,51 @@ class SoundCloudSourceTest {
     }
 
     @Test
-    fun `a result whose ID can't be found out is left out, the others are found`() = runTest {
-        web.songs = listOf(Song(101, "adele/rolling"), Song(102, "cover/rolling"))
-        web.unreachable = { "api-widget" in it && "cover" in it }
+    fun `songs that can't be downloaded are not found - Go+, blocked, or only with DRM`() = runTest {
+        web.songs = listOf(
+            Song(1, "adele/go-plus", policy = "SNIP"),
+            Song(2, "adele/blocked-here", policy = "BLOCK"),
+            Song(3, "adele/drm-only", protocol = "ctr-encrypted-hls"),
+            Song(4, "cover/free", policy = "ALLOW"),
+            Song(5, "cover/with-ads", policy = "MONETIZE"),
+        )
 
-        assertEquals(listOf("101"), soundcloud.search("Rolling").map { it.id.sourceTrackId })
+        assertEquals(listOf("4", "5"), soundcloud.search("Rolling").map { it.id.sourceTrackId })
     }
 
     @Test
-    fun `a search that can't find out any ID fails, saying why`() = runTest {
-        web.songs = listOf(Song(101, "adele/rolling"), Song(102, "cover/rolling"))
-        web.unreachable = { "api-widget" in it }
+    fun `where many songs can't be downloaded, the search goes on until it found enough`() = runTest {
+        // Every third one can be downloaded.
+        web.songs = (1..100).map { Song(it, "someone/song-$it", policy = if (it % 3 == 0) "ALLOW" else "SNIP") }
 
-        assertEquals(FailureKind.ServiceUnreachable, assertFailsWith<MediaUnavailable> { soundcloud.search("Rolling") }.reason.kind)
+        val results = soundcloud.search("Rolling").map { it.id.sourceTrackId }
+
+        assertEquals(listOf("3", "6", "9", "12", "15", "18", "21", "24", "27", "30"), results)
+        assertEquals(3, web.requests.count { "/search/tracks?" in it })
+    }
+
+    @Test
+    fun `a search for a song that is only on Go+ ends after a few pages, without a result`() = runTest {
+        web.songs = (1..100).map { Song(it, "someone/song-$it", policy = "SNIP") }
+
+        assertEquals(emptyList(), soundcloud.search("Rolling"))
+        assertEquals(5, web.requests.count { "/search/tracks?" in it })
+    }
+
+    @Test
+    fun `what was found stays when the connection breaks while the search goes on`() = runTest {
+        web.songs = (1..20).map { Song(it, "someone/song-$it", policy = if (it % 2 == 0) "ALLOW" else "SNIP") }
+        web.unreachable = { "offset=10" in it }
+
+        assertEquals(listOf("2", "4", "6", "8", "10"), soundcloud.search("Rolling").map { it.id.sourceTrackId })
+    }
+
+    @Test
+    fun `a search answer that says nothing about the songs fails rather than offering all of them`() = runTest {
+        web.songs = listOf(Song(101, "adele/rolling"))
+        web.garbled = { "/search/tracks?" in it }
+
+        assertEquals(FailureKind.ServiceChanged, assertFailsWith<MediaUnavailable> { soundcloud.search("Rolling") }.reason.kind)
     }
 
     @Test
@@ -142,7 +174,7 @@ class SoundCloudSourceTest {
         assertFalse(failure.retryable)
     }
 
-    private class Song(val id: Int, val path: String, val policy: String = "MONETIZE") {
+    private class Song(val id: Int, val path: String, val policy: String = "MONETIZE", val protocol: String = "hls") {
         val url = "https://soundcloud.com/$path"
 
         val json = """{"kind":"track","id":$id,"title":"$path","duration":228000,"permalink_url":"$url","policy":"$policy",
@@ -152,7 +184,7 @@ class SoundCloudSourceTest {
             "media":{"transcodings":[${listOf("aac_96k", "aac_160k").joinToString { transcoding(it) }}]}}"""
 
         private fun transcoding(preset: String) =
-            """{"url":"https://api-v2.soundcloud.com/media/$id/$preset","preset":"$preset","format":{"protocol":"hls","mime_type":"audio/mp4"}}"""
+            """{"url":"https://api-v2.soundcloud.com/media/$id/$preset","preset":"$preset","format":{"protocol":"$protocol","mime_type":"audio/mp4"}}"""
     }
 
     /** The answers of SoundCloud's site and APIs that the extractor asks for. */
@@ -178,7 +210,10 @@ class SoundCloudSourceTest {
                 garbled(url) -> "<html>"
                 url == "https://soundcloud.com" -> """<html><script src="https://a-v2.sndcdn.com/assets/0.js"></script></html>"""
                 url.endsWith("/assets/0.js") -> """x={a:1,client_id:"made-up"}"""
-                "/search/tracks?" in url -> """{"collection":[${songs.joinToString { it.json }}],"total_results":${songs.size}}"""
+                "/search/tracks?" in url -> {
+                    val page = songs.drop(url.substringAfter("offset=").toInt()).take(10)
+                    """{"collection":[${page.joinToString { it.json }}],"total_results":${songs.size}}"""
+                }
                 "api-widget.soundcloud.com/resolve" in url -> """{"id":${songs.first { it.url in url }.id}}"""
                 "w.soundcloud.com/player" in url -> """<html><head><link rel="canonical" href="${songs.first { url.endsWith("/${it.id}") }.url}"></head></html>"""
                 "api-v2.soundcloud.com/resolve" in url -> songs.first { it.url in url }.json

@@ -5,7 +5,6 @@ import eu.schicht8.meavox.core.model.SourceId
 import eu.schicht8.meavox.core.model.TrackId
 import eu.schicht8.meavox.core.port.SourceCandidate
 import org.schabi.newpipe.extractor.Image
-import org.schabi.newpipe.extractor.StreamingService
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
@@ -14,23 +13,21 @@ internal object Candidates {
     /** Thumbnails at least this tall look sharp in a list row; smaller ones only as a last resort. */
     private const val THUMBNAIL_MIN_HEIGHT = 160
 
-    fun from(item: StreamInfoItem, service: StreamingService, source: SourceId) =
-        candidate(item.url, item.name, item.uploaderName, item.duration, item.thumbnails, service, source)
+    fun from(item: StreamInfoItem, sourceTrackId: String, source: SourceId) =
+        candidate(TrackId(source, sourceTrackId), item.name, item.uploaderName, item.duration, item.thumbnails)
 
-    fun from(info: StreamInfo, service: StreamingService, source: SourceId) =
-        candidate(info.url, info.name, info.uploaderName, info.duration, info.thumbnails, service, source)
+    fun from(info: StreamInfo, sourceTrackId: String, source: SourceId) =
+        candidate(TrackId(source, sourceTrackId), info.name, info.uploaderName, info.duration, info.thumbnails)
 
     /** [durationSeconds] is -1 or 0 when the service doesn't say. */
     private fun candidate(
-        url: String,
+        id: TrackId,
         title: String,
         uploader: String?,
         durationSeconds: Long,
         thumbnails: List<Image>,
-        service: StreamingService,
-        source: SourceId,
     ) = SourceCandidate(
-        id = TrackId(source, service.streamLHFactory.getId(url)),
+        id = id,
         title = title,
         artist = uploader?.ifBlank { null },
         durationMs = durationSeconds.takeIf { it > 0 }?.times(1000),

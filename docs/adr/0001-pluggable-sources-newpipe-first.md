@@ -25,10 +25,12 @@ Releases, as decided here. See ADR 24.
 ## Note: SoundCloud (#30, 2026-12-08)
 - SoundCloud is a Source next to YouTube and Bandcamp, searched for tracks only. It was left out of #6 because it serves songs over
   HLS only; the downloader now reads that (ADR 10).
-- Its search results come without IDs, so NewPipeExtractor asks for each in a request of its own. `NewPipeSource` asks for all at
-  once, and leaves out a result whose ID can't be found out.
-- **Go+ songs stay in the results**: NewPipeExtractor (0.27.1) doesn't mark them there. Their preview says that SoundCloud doesn't
-  have them available. DRM-protected streams are never offered, and an encrypted playlist is refused.
+- **Only songs that can be downloaded are found.** Go+ songs, songs blocked in the user's country and songs served only with DRM are
+  left out. NewPipeExtractor (0.27.1) tells these only when a song is resolved, so `SoundCloudResults` reads SoundCloud's own answer to
+  the search, which the extractor asked for anyway: each song's policy, its formats and its ID (which would otherwise take a request
+  per result). What is left out makes room: the search goes on until it has 10 results, for at most 5 pages. An answer that can't
+  be read this way fails the search rather than offering everything.
+- A shared link to a Go+ song says that it isn't available. An encrypted playlist is refused.
 - NewPipeExtractor hides some failed requests: it leaves out a stream whose link it couldn't ask for, or reports a busy server as an
   answer it can't read. `NoticingDownloader` remembers how the requests went, so such a failure is retried, and a broken connection
   doesn't lead to a stream of lower quality, for which an interrupted download would start over.

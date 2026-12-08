@@ -4,6 +4,7 @@ package eu.schicht8.meavox.newpipe
 import eu.schicht8.meavox.core.model.AudioFile
 import eu.schicht8.meavox.core.port.MediaDelivery
 import eu.schicht8.meavox.core.port.ResolvedMedia
+import eu.schicht8.meavox.core.port.SourceCandidate
 import eu.schicht8.meavox.downloads.HttpMediaDownloader
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -38,7 +39,8 @@ class LiveSourcesTest {
                     val results = source.search("Adele Rolling in the Deep")
                     assertTrue(results.isNotEmpty(), "${source.name} found nothing")
                     println("${source.name}: ${results.size} results")
-                    // Not every result can be downloaded (e.g. SoundCloud Go+ previews); the first few must include one.
+                    if (source.name == "SoundCloud") assertAllAvailable(source, results)
+                    // Not every result can be downloaded; the first few must include one.
                     val (song, media) = results.take(5).firstNotNullOf { candidate ->
                         runCatching { candidate to source.resolve(candidate.id.sourceTrackId) }
                             .onFailure { println("${source.name}: ${candidate.id.key} not downloadable: ${it.message}") }
@@ -57,6 +59,15 @@ class LiveSourcesTest {
                 }
             }
         }
+    }
+
+    /** SoundCloud's Go+ songs and the like are left out of the results (#30). */
+    private suspend fun assertAllAvailable(source: NewPipeSource, results: List<SourceCandidate>) {
+        val missing = results.mapNotNull { result ->
+            runCatching { source.resolve(result.id.sourceTrackId) }.exceptionOrNull()?.let { "${result.id.key} \"${result.title}\": ${it.message}" }
+        }
+        println("${source.name}: ${results.size - missing.size} of ${results.size} results can be downloaded")
+        assertEquals(emptyList(), missing)
     }
 
     private fun assertServesRanges(media: ResolvedMedia) {
